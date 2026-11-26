@@ -31,8 +31,10 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
+                username TEXT UNIQUE,
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
+                plan TEXT NOT NULL DEFAULT 'free',
                 is_admin INTEGER NOT NULL DEFAULT 0,
                 is_active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
@@ -58,6 +60,25 @@ def init_db() -> None:
                 asked TEXT NOT NULL DEFAULT '[]',
                 updated_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS chat_threads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                title TEXT NOT NULL DEFAULT 'New chat',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                thread_id INTEGER NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                meta TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_chat_threads_user
+                ON chat_threads(user_id, updated_at DESC, id DESC);
+            CREATE INDEX IF NOT EXISTS idx_chat_messages_thread
+                ON chat_messages(thread_id, id);
             CREATE TABLE IF NOT EXISTS roadmaps (
                 slug TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
@@ -144,9 +165,37 @@ def init_db() -> None:
                 ('claude', 'Claude', 'claude-sonnet-4-5');
             """
         )
+        _migrate_users(conn)
         conn.commit()
     finally:
         conn.close()
+
+
+def _migrate_users(conn):
+    """Add the username/plan columns to an existing users table and give
+    every existing user a username derived from their email prefix
+    (made unique when needed). New tables already have both columns."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+    if "username" not in cols:
+        # SQLite cannot ADD a UNIQUE column; add it plain and index it.
+        conn.execute("ALTER TABLE users ADD COLUMN username TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username)")
+    if "plan" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'")
+    # Backfill a username for users created before the column existed.
+    taken = {r[0].lower() for r in
+             conn.execute("SELECT username FROM users WHERE username IS NOT NULL")}
+    for row in conn.execute(
+            "SELECT id, email FROM users WHERE username IS NULL OR username = ''"):
+        base = (row["email"].split("@")[0] or "user").strip().lower()
+        base = "".join(c for c in base if c.isalnum() or c in ("_", ".", "-")) or "user"
+        candidate = base
+        n = 2
+        while candidate.lower() in taken:
+            candidate = f"{base}{n}"
+            n += 1
+        taken.add(candidate.lower())
+        conn.execute("UPDATE users SET username = ? WHERE id = ?", (candidate, row["id"]))
 
 
 # ---- generic row helpers -------------------------------------------------
@@ -267,3 +316,98 @@ def get_user_roadmap_slug(conn, user_id):
         "SELECT roadmap_slug, current_day FROM user_roadmaps WHERE user_id = ?", (user_id,)
     ).fetchone()
     return row_to_dict(row) if row else None
+
+
+# ---- chat threads / messages (persistent chat history) --------------------
+
+def thread_to_dict(row, message_count=None):
+    d = row_to_dict(row)
+    if message_count is not None:
+        d["message_count"] = message_count
+    return d
+
+
+def list_threads(conn, user_id):
+    rows = conn.execute(
+        """SELECT t.*, (SELECT COUNT(*) FROM chat_messages m WHERE m.thread_id = t.id)
+           AS message_count FROM chat_threads t WHERE t.user_id = ?
+           ORDER BY t.updated_at DESC, t.id DESC""",
+        (user_id,),
+    ).fetchall()
+    return [thread_to_dict(r, r["message_count"]) for r in rows]
+
+
+def create_thread(conn, user_id, title="New chat"):
+    # A user keeps at most one empty thread: drop older ones that never got
+    # a message, so "Start a new chat" taps do not pile up blank entries.
+    conn.execute(
+        """DELETE FROM chat_threads WHERE user_id = ? AND id NOT IN
+           (SELECT DISTINCT thread_id FROM chat_messages)""",
+        (user_id,),
+    )
+    now = now_iso()
+    cur = conn.execute(
+        "INSERT INTO chat_threads (user_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        (user_id, title, now, now),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM chat_threads WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return thread_to_dict(row, 0)
+
+
+def get_thread(conn, user_id, thread_id):
+    row = conn.execute(
+        "SELECT * FROM chat_threads WHERE id = ? AND user_id = ?", (thread_id, user_id)
+    ).fetchone()
+    return row_to_dict(row)
+
+
+def get_thread_messages(conn, thread_id):
+    rows = conn.execute(
+        "SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY id",
+        (thread_id,),
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = row_to_dict(r)
+        d["meta"] = jloads(d.get("meta"), {})
+        out.append(d)
+    return out
+
+
+def title_from_message(text):
+    t = " ".join((text or "").split())
+    return t[:60] if t else "New chat"
+
+
+def unique_thread_title(conn, user_id, base):
+    """Make a thread title unique for this user: 'X', 'X (2)', 'X (3)', ..."""
+    base = (base or "New chat").strip() or "New chat"
+    title = base
+    n = 2
+    while conn.execute(
+        "SELECT 1 FROM chat_threads WHERE user_id = ? AND title = ?", (user_id, title)
+    ).fetchone():
+        title = f"{base} ({n})"
+        n += 1
+    return title
+
+
+def add_message(conn, thread_id, role, content, meta=None):
+    now = now_iso()
+    cur = conn.execute(
+        "INSERT INTO chat_messages (thread_id, role, content, meta, created_at) VALUES (?, ?, ?, ?, ?)",
+        (thread_id, role, content, jdumps(meta or {}), now),
+    )
+    conn.execute("UPDATE chat_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
+    conn.commit()
+    row = conn.execute("SELECT * FROM chat_messages WHERE id = ?", (cur.lastrowid,)).fetchone()
+    d = row_to_dict(row)
+    d["meta"] = jloads(d.get("meta"), {})
+    return d
+
+
+def delete_thread(conn, user_id, thread_id):
+    conn.execute("DELETE FROM chat_messages WHERE thread_id = ?", (thread_id,))
+    conn.execute("DELETE FROM chat_threads WHERE id = ? AND user_id = ?", (thread_id, user_id))
+    conn.commit()

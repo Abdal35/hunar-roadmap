@@ -17,7 +17,7 @@ import time
 import httpx
 
 from . import providers as prov
-from .groq import slugify
+from .groq import resource_for_goal, slugify
 
 CLAUDE_VERSION = "2023-06-01"
 
@@ -229,9 +229,33 @@ def _weeks_from_duration(duration):
     return 8
 
 
+def _ensure_complete_days(months, goal):
+    """Safety net: every day of an LLM roadmap must be COMPLETE — what to
+    learn, a video (title + url), reading links and an assignment. Any field
+    the model left out is filled from the goal's real resources, so a day is
+    never just a title. Mutates and returns the months."""
+    res = resource_for_goal(goal)
+    for m in months or []:
+        for w in m.get("weeks", []) or []:
+            for d in w.get("days", []) or []:
+                title = d.get("title") or "Practice"
+                if not d.get("learn"):
+                    d["learn"] = [f"{title} — key ideas", f"{title} — worked examples"]
+                if not d.get("video"):
+                    d["video"] = dict(res["video"])
+                if not d.get("links"):
+                    d["links"] = [dict(x) for x in res["links"]]
+                if not d.get("assignment"):
+                    d["assignment"] = f"Practise {title} with a small exercise and save your work."
+                d["detail"] = True
+    return months
+
+
 async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 months"):
     """Ask the ACTIVE provider for a structured roadmap JSON.
-    Returns the roadmap dict or None on failure."""
+    Returns the roadmap dict or None on failure. Every day is complete
+    (learn + video + links + assignment) — the prompt requires it, and
+    _ensure_complete_days fills anything the model left out."""
     weeks_n = _weeks_from_duration(duration)
     prompt = (
         f"Create a complete learning roadmap for a {level} learner who wants to become "
@@ -239,12 +263,15 @@ async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 mon
         "no extra text, matching this exact shape:\n"
         '{"title": "...", "months": [{"title": "Month 1", "weeks": [{"week": 1, "title": "...", '
         '"days": [{"day": 1, "title": "...", "learn": ["...", "..."], '
-        '"video": {"title": "...", "source": "...", "duration": "...", "url": null}, '
-        '"links": [{"label": "...", "url": null}], "assignment": "...", "detail": true}]}]}]}'
-        "\nRules: week 1 must have full day-level detail for all 7 days (detail true). "
-        "Later weeks: give day titles and an assignment for each day, detail false. "
+        '"video": {"title": "...", "source": "...", "duration": "...", "url": "https://..."}, '
+        '"links": [{"label": "...", "url": "https://..."}, {"label": "...", "url": "https://..."}], '
+        '"assignment": "...", "detail": true}]}]}]}'
+        "\nRules: EVERY day of EVERY week must be complete — a title, 2-3 'learn' points "
+        "(what to learn), a 'video' with a real title, source and URL, 2 'links' with real "
+        "labels and URLs, and a concrete 'assignment'. Never leave a day with only a title. "
         "Use real public URLs only where you are certain (developer.mozilla.org, "
-        "w3schools.com, freecodecamp.org, youtube.com/@TraversyMedia); otherwise set url to null. "
+        "w3schools.com, freecodecamp.org, youtube.com/@TraversyMedia, docs.python.org, "
+        "react.dev, roadmap.sh); otherwise set url to null — never invent a URL. "
         "Keep steps in plain, easy language."
     )
     text, _, _, _ = await llm_chat(conn, [{"role": "user", "content": prompt}])
@@ -256,6 +283,7 @@ async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 mon
     months = data.get("months") or []
     if not months:
         return None
+    months = _ensure_complete_days(months, goal)
     return {
         "slug": slugify(goal),
         "title": data.get("title") or goal.strip().title(),

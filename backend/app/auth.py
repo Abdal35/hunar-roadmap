@@ -38,6 +38,7 @@ def create_token(user: dict) -> str:
     payload = {
         "sub": str(user["id"]),
         "email": user["email"],
+        "username": user.get("username"),
         "name": user["name"],
         "is_admin": bool(user.get("is_admin")),
         "iat": now,
@@ -47,19 +48,65 @@ def create_token(user: dict) -> str:
 
 
 def user_public(u: dict) -> dict:
-    return {"id": u["id"], "name": u["name"], "email": u["email"],
+    return {"id": u["id"], "name": u["name"], "username": u.get("username"),
+            "email": u["email"], "plan": u.get("plan") or "free",
             "is_admin": bool(u.get("is_admin"))}
 
 
-def maybe_promote_admin(conn, user: dict) -> dict:
-    """If ADMIN_EMAIL env matches this user's email, promote to admin once."""
-    admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
-    if admin_email and user["email"].lower() == admin_email and not user.get("is_admin"):
-        conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (user["id"],))
+def seed_admin() -> dict | None:
+    """Create the admin account from the environment on startup (login-only:
+    the admin never registers). ADMIN_USERNAME (default 'Admin'),
+    ADMIN_PASSWORD (required — from the environment only, never a default)
+    and ADMIN_EMAIL (default admin@hunar.app). If ADMIN_PASSWORD is not set,
+    no admin account is created and a clear warning is logged. If the admin
+    already exists, its password is left alone (only is_admin is ensured).
+    Returns the admin user dict, or None when no account was created."""
+    from .db import now_iso
+
+    username = (os.environ.get("ADMIN_USERNAME") or "Admin").strip() or "Admin"
+    password = (os.environ.get("ADMIN_PASSWORD") or "").strip()
+    email = (os.environ.get("ADMIN_EMAIL") or "admin@hunar.app").strip().lower() or "admin@hunar.app"
+    if not password:
+        print("WARNING: ADMIN_PASSWORD is not set — no admin account was created. "
+              "Set ADMIN_PASSWORD in backend/.env to enable the admin login.")
+        return None
+    conn = connect()
+    try:
+        # The admin is identified by its username. A regular user who
+        # registered through the register form must NEVER be promoted —
+        # the admin exists only via this seed.
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+        if row is not None:
+            user = row_to_dict(row)
+            if user.get("is_admin"):
+                print(f"Admin account ready (username '{username}').")
+                return user
+            print(f"WARNING: username '{username}' is already taken by a non-admin user — "
+                  "the admin account was NOT created. Rename that user or change ADMIN_USERNAME.")
+            return None
+        # The admin email must not belong to a regular user either.
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        if row is not None:
+            user = row_to_dict(row)
+            if user.get("is_admin"):
+                print(f"Admin account ready (username '{user.get('username') or username}').")
+                return user
+            print("WARNING: the admin email is already registered to a non-admin user — "
+                  "the admin account was NOT created. Remove that user or change ADMIN_EMAIL.")
+            return None
+        cur = conn.execute(
+            """INSERT INTO users (name, username, email, password_hash, plan, is_admin, created_at)
+               VALUES (?, ?, ?, ?, 'free', 1, ?)""",
+            (username, username, email, hash_password(password), now_iso()),
+        )
         conn.commit()
-        user = dict(user)
-        user["is_admin"] = 1
-    return user
+        user = row_to_dict(conn.execute(
+            "SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone())
+        print(f"Admin account created (username '{username}').")
+        return user
+    finally:
+        conn.close()
 
 
 def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(_bearer)):

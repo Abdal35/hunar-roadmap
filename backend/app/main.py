@@ -1,9 +1,16 @@
 """hunar-roadmap backend — FastAPI + SQLite. Chat-first roadmap agent."""
 import os
 
+from dotenv import load_dotenv
+
+# Load backend/.env (ADMIN_PASSWORD / ADMIN_USERNAME / ADMIN_EMAIL,
+# FERNET_KEY, provider keys) before any module reads the environment.
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env"))
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .auth import seed_admin
 from .db import init_db
 from .routers import admin, auth, chat, profile, progress, roadmaps, tasks
 from .seed import seed_library
@@ -23,6 +30,7 @@ app.add_middleware(
 def startup():
     init_db()
     seed_library()
+    seed_admin()
 
 
 @app.get("/api/health")

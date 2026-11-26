@@ -88,7 +88,8 @@ def _user_summary(conn, u):
     done_days = _done_days_all(conn, u["id"])
     pct = round(len(done_days) / total_days * 100) if total_days else 0
     return {
-        "id": u["id"], "name": u["name"], "email": u["email"],
+        "id": u["id"], "name": u["name"], "username": u.get("username"),
+        "email": u["email"], "plan": u.get("plan") or "free",
         "goal": profile.get("goal"), "level": profile.get("level"),
         "current_roadmap": ({"slug": rm["slug"], "title": rm["title"]} if rm else None),
         "progress_percent": pct,

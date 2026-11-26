@@ -19,12 +19,17 @@ async function req(path, opts={}){
 }
 const j=(b)=>({method:'POST',body:JSON.stringify(b)});
 export const api={
-  register:(name,email,password)=>req('/auth/register',{...j({name,email,password})}),
-  login:(email,password)=>req('/auth/login',{...j({email,password})}),
+  register:(name,username,email,password)=>req('/auth/register',{...j({name,username,email,password})}),
+  login:(identifier,password)=>req('/auth/login',{...j({identifier,password})}),
   me:()=>req('/auth/me'),
   getProfile:()=>req('/profile'),
   saveProfile:(fields)=>req('/profile',{...j(fields)}),
   chat:(message)=>req('/chat',{...j({message})}),
+  listChatThreads:()=>req('/chat/threads'),
+  createChatThread:()=>req('/chat/threads',{method:'POST'}),
+  getChatThread:(id)=>req('/chat/threads/'+id),
+  sendChatThreadMessage:(id,message)=>req('/chat/threads/'+id+'/messages',{...j({message})}),
+  deleteChatThread:(id)=>req('/chat/threads/'+id,{method:'DELETE'}),
   listRoadmaps:()=>req('/roadmaps'),
   getRoadmapBySlug:(slug)=>req('/roadmaps/'+encodeURIComponent(slug)),
   generateRoadmap:(goal)=>req('/roadmap/generate',{...j({goal})}),
@@ -32,6 +37,7 @@ export const api={
   getTasksToday:()=>req('/tasks/today'),
   markDone:(day)=>req('/tasks/'+day+'/done',{method:'POST'}),
   submitTask:(day,payload)=> payload instanceof FormData ? req('/tasks/'+day+'/submit',{method:'POST',body:payload}) : req('/tasks/'+day+'/submit',{...j(payload)}),
+  getSubmissions:()=>req('/tasks/submissions'),
   getProgress:()=>req('/progress'),
   getReminders:()=>req('/reminders'),
   // ---- Admin ----

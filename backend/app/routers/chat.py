@@ -22,13 +22,15 @@ profile answer was thrown away by the greeting):
 """
 import re
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..auth import get_current_user
-from ..db import (connect, get_profile_row, get_roadmap, get_user_roadmap_slug,
-                  jloads, log_activity, now_iso, profile_is_complete,
-                  profile_to_dict, upsert_profile)
+from ..db import (add_message, connect, create_thread, delete_thread,
+                  get_profile_row, get_roadmap, get_thread, get_thread_messages,
+                  get_user_roadmap_slug, jloads, list_threads, log_activity,
+                  now_iso, profile_is_complete, profile_to_dict,
+                  title_from_message, unique_thread_title, upsert_profile)
 from ..llm import llm_available, llm_chat
 from ..services import build_today, compute_progress, generate_roadmap_for_user
 
@@ -217,9 +219,67 @@ def _engaging_questions(profile):
     ]
 
 
+# One-line plain-English answers for the topics users ask about most.
+# Used by the canned reply so a general question gets an answer about ITS
+# topic, not the same generic line every time.
+_TOPIC_BLURBS = {
+    "python": "Python is a beginner-friendly programming language used for websites, data analysis and AI. Start with variables and loops, then build small programs every day.",
+    "javascript": "JavaScript is the language of the web — it makes websites interactive. Start with variables and functions, then learn the DOM so you can change a page with code.",
+    "html": "HTML is the skeleton of every web page — headings, paragraphs, links, images and forms. You can learn the basics in a week by building real pages.",
+    "css": "CSS is what makes a web page look good — colours, layout, spacing and responsive design. Learn it right after HTML, by styling pages you build.",
+    "react": "React is a JavaScript library for building user interfaces with reusable components. Learn JavaScript first, then components, props and state.",
+    "sql": "SQL is the language for asking questions of a database — SELECT, WHERE, JOIN and GROUP BY. Practise on a real database and you will pick it up fast.",
+    "java": "Java is a widely used language for apps, backend systems and Android. Start with variables and object-oriented basics, then build small projects.",
+    "data analyst": "A Data Analyst turns raw data into answers — Excel, SQL and Python, plus charts and dashboards. It is one of the fastest careers to enter.",
+    "data science": "Data Science combines Python, statistics and machine learning to find patterns in data. Start with Python and SQL, then statistics.",
+    "machine learning": "Machine Learning teaches computers to learn from data instead of following fixed rules. Start with Python, then supervised learning.",
+    "web developer": "A Web Developer builds websites — HTML and CSS first, then JavaScript, then a framework like React and a backend. A focused 2 months is enough for the basics.",
+    "devops": "DevOps is about shipping software reliably — Linux, Git, Docker, CI/CD and cloud. Start with Linux and Git, then Docker.",
+    "cyber security": "Cyber Security protects systems and data from attacks. Start with networking and Linux basics, then web security and the OWASP Top 10.",
+    "ui/ux": "UI/UX Design is about making apps easy and pleasant to use — research, wireframes, Figma and visual design. Start by redesigning an app you use.",
+    "digital marketing": "Digital Marketing is how businesses reach people online — content, SEO, social media and ads. Start with SEO and content, then practise on a real page.",
+    "seo": "SEO is making a page rank higher on Google — good content, the right keywords, fast pages and links from other sites. Start with keyword research.",
+    "flutter": "Flutter lets you build one app that runs on both Android and iPhone, using the Dart language. Learn Dart basics first, then widgets.",
+    "cloud": "Cloud computing means renting servers and services (like AWS) instead of owning them. Start with the basic services — compute, storage and databases.",
+    "blockchain": "Blockchain is a shared, tamper-proof record — the technology behind crypto and smart contracts. Start with how it works, then Solidity.",
+}
+
+# Words stripped when pulling the topic out of a question ("What is Python?"
+# -> "Python"; "How do I learn JavaScript fast?" -> "JavaScript").
+_TOPIC_STRIP = (
+    "what is", "what are", "what's", "whats", "how do i", "how to", "how can i",
+    "how do you", "tell me about", "tell me", "explain", "what does", "why is",
+    "why should i learn", "should i learn", "can you explain", "please explain",
+    "learn", "about", "the", "a", "an", "to", "for", "fast", "quickly", "easily",
+    "best way", "best", "is", "are", "do", "i", "me", "my", "it", "in", "on",
+    "become", "becoming", "get", "start", "started",
+)
+
+
+def _extract_topic(msg):
+    """Pull the topic out of a general question, e.g. 'What is Python?'
+    -> 'Python'. Returns '' when nothing useful is left."""
+    t = (msg or "").strip().lower().rstrip("?!. ")
+    for prefix in ("what is", "what are", "what's", "whats", "how do i",
+                   "how to", "how can i", "how do you", "tell me about",
+                   "tell me", "explain", "what does", "why is",
+                   "why should i learn", "should i learn", "can you explain",
+                   "please explain"):
+        if t.startswith(prefix + " "):
+            t = t[len(prefix):].strip()
+            break
+    words = [w for w in re.split(r"\s+", t) if w not in _TOPIC_STRIP and len(w) > 1]
+    if not words:
+        return ""
+    topic = " ".join(words[:3])
+    return topic.title()
+
+
 def _canned_reply(profile, msg):
     """Fast local reply for common intents when no provider key is set
-    (so the agent still answers instead of staying silent)."""
+    (so the agent still answers instead of staying silent). Every intent
+    gets its OWN reply, and a general question gets an answer about its own
+    topic — never the same generic line for different questions."""
     low = (msg or "").strip().lower()
     goal = (profile or {}).get("goal")
     if _is_greeting(low):
@@ -240,6 +300,55 @@ def _canned_reply(profile, msg):
     if "what is a roadmap" in low or "what's a roadmap" in low:
         return ("A roadmap is your personal day-by-day learning plan: what to learn each day, which video to watch, "
                 "which links to read, and a small assignment — until you reach your goal. Say 'build my roadmap' and I'll make one for you.")
+    if "how long" in low or "how much time" in low or "how many days" in low:
+        if goal:
+            dur = (profile or {}).get("duration") or "2 months"
+            return (f"Your {goal} roadmap takes {dur} if you follow it day by day — "
+                    f"about {profile.get('time_per_day') or '1-2 hours'} a day. Say 'build my roadmap' and I'll set it up for you.")
+        return ("Most roadmaps here take 1 to 3 months, a little every day. Tell me your goal and how much time "
+                "you can give each day, and I'll build your personal plan.")
+    if "how to learn" in low or "how do i learn" in low or "how to become" in low:
+        topic = _extract_topic(msg)
+        if topic:
+            return (f"The best way to learn {topic}: start with the basics, practise a little every day, and build "
+                    f"small projects as you go. I can make you a day-by-day {topic} roadmap with videos, links and "
+                    "assignments — just say 'build my roadmap'.")
+        return ("The best way to learn anything here: a little every day, with a video, some reading and a small "
+                "assignment. Tell me your goal and I'll build your day-by-day roadmap.")
+    if _looks_like_question(msg):
+        topic = _extract_topic(msg)
+        blurb = None
+        if topic:
+            key = topic.lower()
+            for k, v in _TOPIC_BLURBS.items():
+                if k in key or key in k:
+                    blurb = v
+                    break
+        if blurb:
+            return (f"{blurb} Want a full day-by-day plan for it? Say 'build my roadmap' and I'll make one for you.")
+        if topic:
+            return (f"{topic} is a skill you can learn step by step — start with the basics, practise a little "
+                    f"every day, and build small projects as you go. I can build you a day-by-day {topic} roadmap "
+                    "with videos, links and assignments — just say 'build my roadmap'.")
+    # A lone level word ("Intermediate") gets its own acknowledgement.
+    # (Checked before the bare-goal branch: a level is not a goal.)
+    if low.strip().strip("!., ") in ("beginner", "intermediate", "advanced"):
+        lvl = low.strip().strip("!., ").title()
+        if goal:
+            return (f"Got it — {lvl} level. Your profile has {goal} at {profile.get('level') or 'no level yet'}. "
+                    "Say 'build my profile' to update it, or ask me anything.")
+        return f"Got it — {lvl} level. Now tell me your goal and I'll build your profile."
+    # A short message naming a goal/role ("Data Analyst") while a profile
+    # already exists: acknowledge it as a possible new goal, don't repeat
+    # the generic line.
+    bare = _looks_like_bare_goal(msg)
+    if bare:
+        if goal and bare.lower() != goal.lower():
+            return (f"You mentioned {bare} — your current goal is {goal}. If you want to switch to {bare}, "
+                    f"say 'build my profile' and I'll update your goal, or 'build my roadmap' to build a {bare} roadmap.")
+        if not goal:
+            return (f"{bare} is a great goal. Say 'build my profile' and I'll ask you a few quick questions, "
+                    f"then build your {bare} roadmap.")
     if goal:
         return (f"I'm here to help with your {goal} journey. Ask me about your roadmap, tasks or progress — "
                 "or say 'build my roadmap' when you're ready.")
@@ -252,7 +361,10 @@ async def _chat_reply(conn, profile, msg):
     short call, never a multi-step roadmap call). Returns None when no
     provider is available or the call fails — the caller falls back to a
     canned reply. Never starts a roadmap."""
-    if not llm_available(conn):
+    try:
+        if not llm_available(conn):
+            return None
+    except Exception:
         return None
     goal = (profile or {}).get("goal")
     system = (
@@ -276,6 +388,38 @@ async def _chat_reply(conn, profile, msg):
         return None
 
 
+# Words that mean the message is NOT a goal ("generate", "build", "help",
+# "thanks" ...). A bare goal is a short noun phrase like "Web Developer"
+# or "Python" — a few words, no question, no verb, no roadmap/profile word.
+_NOT_A_GOAL = {
+    "generate", "build", "create", "make", "show", "give", "tell", "help",
+    "want", "need", "please", "something", "anything", "roadmap", "profile",
+    "task", "tasks", "progress", "yes", "no", "ok", "okay", "thanks", "thank",
+    "bye", "goodbye", "hi", "hello", "hey", "salam", "start", "new", "chat",
+}
+
+
+def _looks_like_bare_goal(text):
+    """A short non-greeting, non-question first message is the goal itself
+    ('Web Developer', 'Python', 'Data Analyst') — save it instead of asking
+    'What's your goal?' again. Returns the goal (title-cased) or None."""
+    t = (text or "").strip().strip("!., ")
+    if not t or len(t) > 40:
+        return None
+    if t.endswith("?") or _looks_like_question(t):
+        return None
+    if _is_greeting(t.lower()):
+        return None
+    words = [w for w in re.split(r"\s+", t.lower()) if w]
+    if not 1 <= len(words) <= 4:
+        return None
+    if any(w.strip(".,!") in _NOT_A_GOAL for w in words):
+        return None
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9 .&/+\\-]*$", t):
+        return None
+    return t.title() if (t.islower() or t.isupper()) else t
+
+
 def _info_reply(conn, user_id, profile, low):
     """Answer an info request (progress / tasks / roadmap / profile).
     Returns a reply string, or None when the message is not an info request."""
@@ -289,6 +433,12 @@ def _info_reply(conn, user_id, profile, low):
         return (f"Today is day {t['day']}: {t['day_title']}. You have {done_n} of {len(t['tasks'])} "
                 f"tasks done. Your assignment: {t['assignment']['title']}")
     if "roadmap" in low:
+        # A definition/duration/how-to question about roadmaps is a GENERAL
+        # question ("What is a roadmap?", "How long will my roadmap take?"),
+        # not a request to view the user's roadmap — let it fall through to
+        # the general answer so it gets its own reply.
+        if low.strip().startswith(("what is", "what's", "how long", "how to", "how do")):
+            return None
         cur = get_user_roadmap_slug(conn, user_id)
         if cur and cur.get("roadmap_slug"):
             rm = get_roadmap(conn, cur["roadmap_slug"])
@@ -314,150 +464,276 @@ def _roadmap_done_reply(status, roadmap, profile):
             "engaging_questions": _engaging_questions(profile)}
 
 
-@router.post("")
-async def chat(body: ChatIn, user: dict = Depends(get_current_user)):
-    msg = (body.message or "").strip()
+async def _run_turn(conn, user_id, msg, user):
+    """One state-machine turn. Returns the reply dict (same shape as the
+    old POST /api/chat endpoint). Does not touch threads; the caller saves
+    the turn to a thread."""
     low = msg.lower()
-    user_id = user["id"]
-    conn = connect()
-    try:
-        profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
-        stage, asked = _get_state(conn, user_id)
+    profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
+    stage, asked = _get_state(conn, user_id)
 
-        # ---- CV upload note ------------------------------------------------
-        if low.startswith("[cv]"):
-            found = _extract_cv(conn, user_id, msg)
-            profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
-            bits = []
-            if found.get("name"):
-                bits.append(f"name: {found['name']}")
-            if found.get("skills"):
-                bits.append(f"skills: {', '.join(found['skills'])}")
-            if found.get("experience"):
-                bits.append(f"experience: {found['experience']}")
-            if bits:
-                reply = "Thanks! I saved this from your CV — " + "; ".join(bits) + ". "
-            else:
-                reply = "Thanks for sharing your CV. I couldn't pick out clear details, "
-            # Fields the CV already filled in must not be asked again.
-            asked = asked + [f for f in found if f in FIELD_ORDER and f not in asked]
-            if profile_is_complete(profile):
-                _set_state(conn, user_id, "profile_ready", FIELD_ORDER)
-                return {"reply": reply + "Your profile looks complete. Shall I build your roadmap? Just say 'build my roadmap'.",
-                        "stage": "profile_ready", "roadmap_ready": False,
-                        "roadmap_slug": None, "engaging_questions": _engaging_questions(profile)}
-            nxt = _next_question(asked)
-            if nxt:
-                _set_state(conn, user_id, "profile_q", asked)
-                return {"reply": reply + QUESTION_MAP[nxt], "stage": "profile_q",
-                        "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
+    # ---- CV upload note ------------------------------------------------
+    if low.startswith("[cv]"):
+        found = _extract_cv(conn, user_id, msg)
+        profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
+        bits = []
+        if found.get("name"):
+            bits.append(f"name: {found['name']}")
+        if found.get("skills"):
+            bits.append(f"skills: {', '.join(found['skills'])}")
+        if found.get("experience"):
+            bits.append(f"experience: {found['experience']}")
+        if bits:
+            reply = "Thanks! I saved this from your CV — " + "; ".join(bits) + ". "
+        else:
+            reply = "Thanks for sharing your CV. I couldn't pick out clear details, "
+        # Fields the CV already filled in must not be asked again.
+        asked = asked + [f for f in found if f in FIELD_ORDER and f not in asked]
+        if profile_is_complete(profile):
             _set_state(conn, user_id, "profile_ready", FIELD_ORDER)
-            return {"reply": reply + "Your profile is complete. Shall I build your roadmap?",
+            return {"reply": reply + "Your profile looks complete. Shall I build your roadmap? Just say 'build my roadmap'.",
+                    "stage": "profile_ready", "roadmap_ready": False,
+                    "roadmap_slug": None, "engaging_questions": _engaging_questions(profile)}
+        nxt = _next_question(asked)
+        if nxt:
+            _set_state(conn, user_id, "profile_q", asked)
+            return {"reply": reply + QUESTION_MAP[nxt], "stage": "profile_q",
+                    "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
+        _set_state(conn, user_id, "profile_ready", FIELD_ORDER)
+        return {"reply": reply + "Your profile is complete. Shall I build your roadmap?",
+                "stage": "profile_ready", "roadmap_ready": False, "roadmap_slug": None,
+                "engaging_questions": _engaging_questions(profile)}
+
+    # ---- build / complete my profile -----------------------------------
+    # (Re)starts profile questioning. This is a PROFILE request, never a
+    # roadmap request — it is checked before the roadmap check on purpose.
+    if _wants_profile_build(low):
+        _set_state(conn, user_id, "profile_q", [])
+        return {"reply": "Sure, let's build your profile. " + QUESTION_MAP["goal"],
+                "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
+                "engaging_questions": []}
+
+    # ---- roadmap request (explicit phrases only) ------------------------
+    if _wants_roadmap(low):
+        if not profile_is_complete(profile):
+            nxt = _next_question(asked)
+            _set_state(conn, user_id, "profile_q", asked)
+            q = QUESTION_MAP[nxt] if nxt else "your goal"
+            return {"reply": f"Let's finish your profile first, then I'll build your roadmap. {q}",
+                    "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
+                    "engaging_questions": []}
+        goal = _extract_goal(msg) or profile.get("goal")
+        status, roadmap = await generate_roadmap_for_user(conn, user_id, goal)
+        _set_state(conn, user_id, "done", FIELD_ORDER)
+        return _roadmap_done_reply(status, roadmap, profile)
+
+    # ---- greeting / first turn (runs ONCE) ------------------------------
+    if stage == "greeting":
+        name = user["name"].split()[0]
+        if profile_is_complete(profile):
+            _set_state(conn, user_id, "profile_ready", FIELD_ORDER)
+            return {"reply": f"Hi {name}! Welcome back. Your profile is complete — {profile.get('goal')}, {profile.get('level')}. Want me to build your roadmap, or ask me anything?",
                     "stage": "profile_ready", "roadmap_ready": False, "roadmap_slug": None,
                     "engaging_questions": _engaging_questions(profile)}
-
-        # ---- build / complete my profile -----------------------------------
-        # (Re)starts profile questioning. This is a PROFILE request, never a
-        # roadmap request — it is checked before the roadmap check on purpose.
-        if _wants_profile_build(low):
-            _set_state(conn, user_id, "profile_q", [])
-            return {"reply": "Sure, let's build your profile. " + QUESTION_MAP["goal"],
-                    "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
-                    "engaging_questions": []}
-
-        # ---- roadmap request (explicit phrases only) ------------------------
-        if _wants_roadmap(low):
-            if not profile_is_complete(profile):
-                nxt = _next_question(asked)
-                _set_state(conn, user_id, "profile_q", asked)
-                q = QUESTION_MAP[nxt] if nxt else "your goal"
-                return {"reply": f"Let's finish your profile first, then I'll build your roadmap. {q}",
-                        "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
-                        "engaging_questions": []}
-            goal = _extract_goal(msg) or profile.get("goal")
-            status, roadmap = await generate_roadmap_for_user(conn, user_id, goal)
-            _set_state(conn, user_id, "done", FIELD_ORDER)
-            return _roadmap_done_reply(status, roadmap, profile)
-
-        # ---- greeting / first turn (runs ONCE) ------------------------------
-        if stage == "greeting":
-            name = user["name"].split()[0]
-            if profile_is_complete(profile):
-                _set_state(conn, user_id, "profile_ready", FIELD_ORDER)
-                return {"reply": f"Hi {name}! Welcome back. Your profile is complete — {profile.get('goal')}, {profile.get('level')}. Want me to build your roadmap, or ask me anything?",
-                        "stage": "profile_ready", "roadmap_ready": False, "roadmap_slug": None,
-                        "engaging_questions": _engaging_questions(profile)}
-            # The first message may already state the goal
-            # ("I want to become a web developer") — save it, don't ask again.
-            goal = _extract_goal(msg)
-            if goal:
-                upsert_profile(conn, user_id, {"goal": goal})
-                profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
-                _set_state(conn, user_id, "profile_q", ["goal"])
-                return {"reply": f"Great choice — {goal}! {QUESTION_MAP['level']}",
-                        "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
-                        "engaging_questions": []}
-            _set_state(conn, user_id, "profile_q", [])
-            return {"reply": f"Hi {name}! I'm Hunar, your roadmap coach. I'll ask you a few quick questions to build your profile, then create your personal roadmap. {QUESTION_MAP['goal']}",
-                    "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
-                    "engaging_questions": []}
-
-        # ---- answering a profile question ----------------------------------
-        if stage == "profile_q":
-            nxt = _next_question(asked)
-            if nxt is None:
-                # All questions asked (defensive) — mark the profile ready.
-                _set_state(conn, user_id, "profile_ready", FIELD_ORDER)
-                return {"reply": f"Your profile is complete — {profile.get('goal')}, {profile.get('level')}, {profile.get('time_per_day')} a day for {profile.get('duration')}. Shall I build your roadmap now? Just say 'build my roadmap'.",
-                        "stage": "profile_ready", "roadmap_ready": False, "roadmap_slug": None,
-                        "engaging_questions": _engaging_questions(profile)}
-            # Info requests work even mid-profile: answer, then ask the
-            # pending question again so profile building stays on track.
-            info = _info_reply(conn, user_id, profile, low)
-            if info is not None:
-                return {"reply": info + f" {QUESTION_MAP[nxt]}", "stage": "profile_q",
-                        "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
-            # A greeting or a question is not an answer: reply briefly,
-            # then ask the pending question again.
-            if _is_greeting(low):
-                return {"reply": f"Hi! {QUESTION_MAP[nxt]}", "stage": "profile_q",
-                        "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
-            if _looks_like_question(msg):
-                ans = await _chat_reply(conn, profile, msg)
-                reply = (ans or _canned_reply(profile, msg)) + f" {QUESTION_MAP[nxt]}"
-                return {"reply": reply, "stage": "profile_q",
-                        "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
-            value = _parse_answer(nxt, msg)
-            upsert_profile(conn, user_id, {nxt: value})
+        # The first message may already state the goal
+        # ("I want to become a web developer") — save it, don't ask again.
+        # A bare goal ("Web Developer") counts too.
+        goal = _extract_goal(msg) or _looks_like_bare_goal(msg)
+        if goal:
+            upsert_profile(conn, user_id, {"goal": goal})
             profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
-            asked = asked + [nxt]
-            nxt2 = _next_question(asked)
-            if nxt2:
-                _set_state(conn, user_id, "profile_q", asked)
-                return {"reply": f"Got it. {QUESTION_MAP[nxt2]}", "stage": "profile_q",
-                        "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
+            _set_state(conn, user_id, "profile_q", ["goal"])
+            return {"reply": f"Great choice — {goal}! {QUESTION_MAP['level']}",
+                    "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
+                    "engaging_questions": []}
+        # A general question as the first message gets an answer, then the
+        # profile flow starts (the goal question is asked right after).
+        if _looks_like_question(msg):
+            ans = await _chat_reply(conn, profile, msg)
+            reply = (ans or _canned_reply(profile, msg))
+            _set_state(conn, user_id, "profile_q", [])
+            return {"reply": f"{reply} Now, {QUESTION_MAP['goal']}",
+                    "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
+                    "engaging_questions": []}
+        _set_state(conn, user_id, "profile_q", [])
+        return {"reply": f"Hi {name}! I'm Hunar, your roadmap coach. I'll ask you a few quick questions to build your profile, then create your personal roadmap. {QUESTION_MAP['goal']}",
+                "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
+                "engaging_questions": []}
+
+    # ---- answering a profile question ----------------------------------
+    if stage == "profile_q":
+        nxt = _next_question(asked)
+        if nxt is None:
+            # All questions asked (defensive) — mark the profile ready.
             _set_state(conn, user_id, "profile_ready", FIELD_ORDER)
             return {"reply": f"Your profile is complete — {profile.get('goal')}, {profile.get('level')}, {profile.get('time_per_day')} a day for {profile.get('duration')}. Shall I build your roadmap now? Just say 'build my roadmap'.",
                     "stage": "profile_ready", "roadmap_ready": False, "roadmap_slug": None,
                     "engaging_questions": _engaging_questions(profile)}
-
-        # ---- profile_ready: "yes" -> build the roadmap ----------------------
-        if stage == "profile_ready":
-            if low.strip() in CONFIRM_YES:
-                status, roadmap = await generate_roadmap_for_user(conn, user_id, profile.get("goal"))
-                _set_state(conn, user_id, "done", FIELD_ORDER)
-                return _roadmap_done_reply(status, roadmap, profile)
-
-        # ---- info requests (progress / tasks / roadmap / profile) -----------
+        # Info requests work even mid-profile: answer, then ask the
+        # pending question again so profile building stays on track.
         info = _info_reply(conn, user_id, profile, low)
         if info is not None:
-            return {"reply": info, "stage": stage, "roadmap_ready": False,
-                    "roadmap_slug": None, "engaging_questions": []}
+            return {"reply": info + f" {QUESTION_MAP[nxt]}", "stage": "profile_q",
+                    "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
+        # A greeting or a question is not an answer: reply briefly,
+        # then ask the pending question again.
+        if _is_greeting(low):
+            return {"reply": f"Hi! {QUESTION_MAP[nxt]}", "stage": "profile_q",
+                    "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
+        if _looks_like_question(msg):
+            ans = await _chat_reply(conn, profile, msg)
+            reply = (ans or _canned_reply(profile, msg)) + f" {QUESTION_MAP[nxt]}"
+            return {"reply": reply, "stage": "profile_q",
+                    "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
+        value = _parse_answer(nxt, msg)
+        upsert_profile(conn, user_id, {nxt: value})
+        profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
+        asked = asked + [nxt]
+        nxt2 = _next_question(asked)
+        if nxt2:
+            _set_state(conn, user_id, "profile_q", asked)
+            return {"reply": f"Got it. {QUESTION_MAP[nxt2]}", "stage": "profile_q",
+                    "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
+        _set_state(conn, user_id, "profile_ready", FIELD_ORDER)
+        return {"reply": f"Your profile is complete — {profile.get('goal')}, {profile.get('level')}, {profile.get('time_per_day')} a day for {profile.get('duration')}. Shall I build your roadmap now? Just say 'build my roadmap'.",
+                "stage": "profile_ready", "roadmap_ready": False, "roadmap_slug": None,
+                "engaging_questions": _engaging_questions(profile)}
 
-        # ---- general question: one short LLM reply (fast), never a roadmap --
-        ans = await _chat_reply(conn, profile, msg)
-        reply = ans or _canned_reply(profile, msg)
-        return {"reply": reply, "stage": stage, "roadmap_ready": False,
+    # ---- profile_ready: "yes" -> build the roadmap ----------------------
+    if stage == "profile_ready":
+        if low.strip() in CONFIRM_YES:
+            status, roadmap = await generate_roadmap_for_user(conn, user_id, profile.get("goal"))
+            _set_state(conn, user_id, "done", FIELD_ORDER)
+            return _roadmap_done_reply(status, roadmap, profile)
+
+    # ---- info requests (progress / tasks / roadmap / profile) -----------
+    info = _info_reply(conn, user_id, profile, low)
+    if info is not None:
+        return {"reply": info, "stage": stage, "roadmap_ready": False,
                 "roadmap_slug": None, "engaging_questions": []}
+
+    # ---- general question: one short LLM reply (fast), never a roadmap --
+    ans = await _chat_reply(conn, profile, msg)
+    reply = ans or _canned_reply(profile, msg)
+    return {"reply": reply, "stage": stage, "roadmap_ready": False,
+            "roadmap_slug": None, "engaging_questions": []}
+
+# ---- chat threads (persistent history) ------------------------------------
+
+def _ensure_thread(conn, user_id):
+    """The user's most recent thread (for the legacy /api/chat endpoint)."""
+    row = conn.execute(
+        "SELECT * FROM chat_threads WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
+        (user_id,),
+    ).fetchone()
+    if row is not None:
+        return dict(row)
+    return create_thread(conn, user_id)
+
+
+def _maybe_set_title(conn, user_id, thread_id, text):
+    """Title a thread from its first meaningful (non-greeting) user message.
+    Greetings ('Hello') do not make a good title, so they are skipped and the
+    next real message titles the thread. Titles are unique per user."""
+    thread = get_thread(conn, user_id, thread_id)
+    if not thread or thread["title"] != "New chat":
+        return None
+    if _is_greeting(text.strip().lower()):
+        return None
+    title = unique_thread_title(conn, user_id, title_from_message(text))
+    conn.execute("UPDATE chat_threads SET title = ? WHERE id = ?", (title, thread_id))
+    conn.commit()
+    return title
+
+
+async def _post_to_thread(conn, user_id, thread_id, msg, user):
+    """Save the user message (so it is never lost), run one turn, then save
+    the agent reply with the meta the frontend needs to re-render banners
+    when the thread is restored. Returns the reply dict."""
+    add_message(conn, thread_id, "user", msg)
+    _maybe_set_title(conn, user_id, thread_id, msg)
+    reply = await _run_turn(conn, user_id, msg, user)
+    meta = {"stage": reply.get("stage"),
+            "roadmap_ready": bool(reply.get("roadmap_ready")),
+            "roadmap_slug": reply.get("roadmap_slug")}
+    add_message(conn, thread_id, "agent", reply.get("reply", ""), meta)
+    return reply
+
+
+@router.post("")
+async def chat(body: ChatIn, user: dict = Depends(get_current_user)):
+    """Legacy chat endpoint — now backed by threads. Uses the user's most
+    recent thread (creating one when there is none) and saves both messages."""
+    msg = (body.message or "").strip()
+    if not msg:
+        raise HTTPException(status_code=400, detail="Empty message")
+    user_id = user["id"]
+    conn = connect()
+    try:
+        thread = _ensure_thread(conn, user_id)
+        reply = await _post_to_thread(conn, user_id, thread["id"], msg, user)
+        return {**reply, "thread_id": thread["id"]}
+    finally:
+        conn.close()
+
+
+@router.get("/threads")
+def list_chat_threads(user: dict = Depends(get_current_user)):
+    conn = connect()
+    try:
+        return {"threads": list_threads(conn, user["id"])}
+    finally:
+        conn.close()
+
+
+@router.post("/threads")
+def create_chat_thread(user: dict = Depends(get_current_user)):
+    conn = connect()
+    try:
+        return create_thread(conn, user["id"])
+    finally:
+        conn.close()
+
+
+@router.get("/threads/{thread_id}")
+def get_chat_thread(thread_id: int, user: dict = Depends(get_current_user)):
+    conn = connect()
+    try:
+        thread = get_thread(conn, user["id"], thread_id)
+        if thread is None:
+            raise HTTPException(status_code=404, detail="Thread not found")
+        thread["messages"] = get_thread_messages(conn, thread_id)
+        return thread
+    finally:
+        conn.close()
+
+
+@router.post("/threads/{thread_id}/messages")
+async def send_chat_thread_message(thread_id: int, body: ChatIn,
+                                   user: dict = Depends(get_current_user)):
+    msg = (body.message or "").strip()
+    if not msg:
+        raise HTTPException(status_code=400, detail="Empty message")
+    user_id = user["id"]
+    conn = connect()
+    try:
+        thread = get_thread(conn, user_id, thread_id)
+        if thread is None:
+            raise HTTPException(status_code=404, detail="Thread not found")
+        reply = await _post_to_thread(conn, user_id, thread_id, msg, user)
+        return {**reply, "thread_id": thread_id}
+    finally:
+        conn.close()
+
+
+@router.delete("/threads/{thread_id}")
+def delete_chat_thread(thread_id: int, user: dict = Depends(get_current_user)):
+    conn = connect()
+    try:
+        thread = get_thread(conn, user["id"], thread_id)
+        if thread is None:
+            raise HTTPException(status_code=404, detail="Thread not found")
+        delete_thread(conn, user["id"], thread_id)
+        return {"ok": True}
     finally:
         conn.close()

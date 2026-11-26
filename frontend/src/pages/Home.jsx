@@ -12,23 +12,34 @@ const isRoadmapRequest=(t)=>ROADMAP_REQ.test(t||'');
 const POPULAR=[{title:'Web Developer',meta:'2 months · 60 days · Beginner',tag:'Week 1 of 8 · 12%'},{title:'Python',meta:'3 months · 90 days · Beginner',tag:'Start fresh'},{title:'Data Analyst',meta:'8 weeks · 56 days · Intermediate',tag:'Start fresh'}];
 const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 
-function loadHistory(){ try{ return JSON.parse(localStorage.getItem('hunar-chats')||'[]') }catch{ return [] } }
-function saveHistory(h){ localStorage.setItem('hunar-chats',JSON.stringify(h.slice(0,20))) }
-
 export default function Home(){
   const user=getUser(); const name=(user?.name||SAMPLE_PROFILE.name||'there').split(' ')[0];
   const [msgs,setMsgs]=useState([]); const [input,setInput]=useState('');
   const [generating,setGenerating]=useState(false); const [buildingRoadmap,setBuildingRoadmap]=useState(false); const [rot,setRot]=useState(0);
   const [engaging,setEngaging]=useState([]); const [roadmapReady,setRoadmapReady]=useState(null);
-  const [historyOpen,setHistoryOpen]=useState(false); const [history,setHistory]=useState(loadHistory);
+  const [historyOpen,setHistoryOpen]=useState(false); const [threads,setThreads]=useState([]);
+  const [threadId,setThreadId]=useState(null);
   const [profile,setProfile]=useState(null); const [progress,setProgress]=useState(SAMPLE_PROGRESS);
   const [error,setError]=useState(''); const bottomRef=useRef(null); const nav=useNavigate();
 
-  useEffect(()=>{ api.getProfile().then(setProfile).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{}) },[]);
+  const openThread=async(id)=>{
+    try{
+      const t=await api.getChatThread(id);
+      const list=(t.messages||[]).map(m=>({role:m.role,text:m.content,meta:m.meta||{}}));
+      setMsgs(list); setThreadId(t.id); setEngaging([]); setError('');
+      const rm=[...list].reverse().find(m=>m.role==='agent'&&m.meta&&m.meta.roadmap_ready);
+      setRoadmapReady(rm?(rm.meta.roadmap_slug||'web-developer'):null);
+    }catch(e){ /* keep the current view when a thread cannot be loaded */ }
+  };
+  const refreshThreads=()=>api.listChatThreads().then(d=>setThreads((d.threads||[]).filter(t=>t.message_count>0))).catch(()=>{});
+
+  useEffect(()=>{ api.getProfile().then(setProfile).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{});
+    api.listChatThreads().then(d=>{ const list=(d.threads||[]).filter(t=>t.message_count>0); setThreads(list); if(list.length>0) openThread(list[0].id); }).catch(()=>{}) },[]);
   useEffect(()=>{ if(generating){ const t=setInterval(()=>setRot(r=>(r+1)%ROTATING.length),2600); return ()=>clearInterval(t) } },[generating]);
   useEffect(()=>{ bottomRef.current?.scrollIntoView({behavior:'smooth'}) },[msgs,generating]);
   const chatting = msgs.length>0;
   const goalLine = profile?.goal ? `${profile.goal} · ${profile.level||'Beginner'} · ${profile.duration||'2 months'}` : 'Web Developer · Beginner · 2 months';
+  const profileComplete = !!(profile && profile.goal && profile.level && profile.time_per_day && profile.duration);
 
   const send=async(text)=>{
     const msg=(text||input).trim(); if(!msg||generating) return;
@@ -36,18 +47,23 @@ export default function Home(){
     const next=[...msgs,{role:'user',text:msg}]; setMsgs(next);
     setGenerating(true); setBuildingRoadmap(isRoadmapRequest(msg));
     try{
-      const d=await api.chat(msg);
+      let tid=threadId;
+      if(!tid){ const t=await api.createChatThread(); tid=t.id; setThreadId(tid); }
+      const d=await api.sendChatThreadMessage(tid,msg);
       const reply=d.reply||'Got it — let me build that for you.';
-      setMsgs([...next,{role:'agent',text:reply}]);
+      setMsgs([...next,{role:'agent',text:reply,meta:{stage:d.stage,roadmap_ready:!!d.roadmap_ready,roadmap_slug:d.roadmap_slug||null}}]);
       if(d.engaging_questions?.length) setEngaging(d.engaging_questions);
-      if(d.roadmap_ready){ setRoadmapReady(d.roadmap_slug||'web-developer');
-        const h=[{id:Date.now(),title:msg.slice(0,60),created:new Date().toLocaleDateString()},...loadHistory()]; saveHistory(h); setHistory(h); }
+      if(d.roadmap_ready){ setRoadmapReady(d.roadmap_slug||'web-developer'); }
+      refreshThreads();
     }catch(e){
       setError(e.network?'Could not reach the server. Your message was not sent — please try again when the backend is running.':(e.message||'Something went wrong.'));
       setMsgs([...next,{role:'agent',text:'Sorry — I could not reach the server right now. Please try again in a moment.'}]);
     }finally{ setGenerating(false); setBuildingRoadmap(false) }
   };
-  const startNew=()=>{ setMsgs([]); setRoadmapReady(null); setEngaging([]); setHistoryOpen(false) };
+  // Start a new chat: a NEW thread on the backend. The previous thread is
+  // never deleted or cleared — it stays in "Your chats".
+  const startNew=async()=>{ setHistoryOpen(false); setMsgs([]); setRoadmapReady(null); setEngaging([]); setError(''); setThreadId(null);
+    try{ const t=await api.createChatThread(); setThreadId(t.id); }catch(e){ /* send() creates one on demand */ } };
   const startRoadmap=(title)=>{ setMsgs([{role:'agent',text:`Great choice — ${title}! Tell me a little more: how many hours can you learn each day?`} ]); send(`I want to become a ${title.toLowerCase()}`) };
 
   // Expose "+ New" to the Shell top bar via a custom event bridge
@@ -98,7 +114,7 @@ export default function Home(){
       <div className="flex-1 py-4 space-y-3 overflow-y-auto">
         {msgs.map((m,i)=><div key={i} className={"flex "+(m.role==='user'?'justify-end':'justify-start')}>
           <div className={"max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-relaxed "+(m.role==='user'?'bg-[#7C3AED] text-white rounded-br-md':'bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-bl-md shadow-sm')}>{m.text}</div></div>)}
-        {msgs.length===1 && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm">
+        {profileComplete && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm">
           <p className="text-sm font-bold">Your profile is ready</p>
           <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1">Goal: {goalLine}</p>
           <div className="flex flex-wrap gap-2 mt-3">
@@ -129,8 +145,8 @@ export default function Home(){
       <div className="fixed z-50 bg-white dark:bg-[#151522] shadow-2xl max-md:inset-x-0 max-md:bottom-0 max-md:rounded-t-3xl max-md:max-h-[70vh] md:right-0 md:top-0 md:bottom-0 md:w-[340px] p-5 overflow-y-auto">
         <div className="flex items-center justify-between mb-4"><h2 className="text-lg font-extrabold">Your chats</h2><button onClick={()=>setHistoryOpen(false)} className="text-[#5B6472]">{I.x({})}</button></div>
         <button onClick={startNew} className="w-full bg-[#7C3AED] text-white font-bold py-3 rounded-full mb-4">Start a new chat</button>
-        {history.length===0 ? <p className="text-sm text-[#5B6472] dark:text-slate-400">No past chats yet. Your chats will appear here.</p> :
-          history.map(h=><button key={h.id} onClick={()=>{ setHistoryOpen(false); setMsgs([{role:'user',text:h.title}]) }} className="w-full text-left border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3.5 py-3 mb-2 hover:border-[#7C3AED]"><p className="text-sm font-semibold truncate">{h.title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{h.created}</p></button>)}
+        {threads.length===0 ? <p className="text-sm text-[#5B6472] dark:text-slate-400">No past chats yet. Your chats will appear here.</p> :
+          threads.map(t=><button key={t.id} onClick={()=>{ setHistoryOpen(false); openThread(t.id); }} className="w-full text-left border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3.5 py-3 mb-2 hover:border-[#7C3AED]"><p className="text-sm font-semibold truncate">{t.title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{new Date(t.updated_at).toLocaleDateString()}</p></button>)}
       </div>
     </>}
   </div>

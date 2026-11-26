@@ -1,11 +1,17 @@
-"""Seed library: 22 pre-built roadmaps with real outlines grounded in the
+"""Seed library: 34 pre-built roadmaps with real outlines grounded in the
 standard learning path for each field.
 
-Week 1 of Web Developer matches the approved design exactly. Every other
-week gets sensible day titles + an assignment (detail=false) — no invented
-day-level filler.
+Week 1 of Web Developer matches the approved design exactly. EVERY day of
+every roadmap is complete: what to learn, a video (title + URL), reading
+links and an assignment — never just a title. seed_library() inserts any
+missing roadmaps and upgrades the existing system-seeded ones to the
+complete content, so an existing database gains the new roadmaps and the
+full day content on startup.
 """
+import copy
+
 from .db import connect, jdumps, now_iso
+from .groq import resource_for_goal
 
 DAY_PATTERNS = [
     ("Introduction to {t}", "Read the introduction and write a short summary in your own words."),
@@ -18,31 +24,45 @@ DAY_PATTERNS = [
 ]
 
 
-def _week_days(topic, week_no, start_day, detailed_days=None):
-    """detailed_days: optional dict {day_offset(0-6): full day dict} overriding."""
+def _week_days(topic, week_no, start_day, resource, detailed_days=None):
+    """Every day is complete: learn + video + links + assignment (detail true).
+    detailed_days: optional dict {day_offset(0-6): full day dict} overriding;
+    any video/links it leaves out are filled from the roadmap's resource."""
     days = []
     for i in range(7):
         if detailed_days and i in detailed_days:
-            days.append(detailed_days[i])
+            d = copy.deepcopy(detailed_days[i])
+            d["day"] = start_day + i
+            if not d.get("video"):
+                d["video"] = copy.deepcopy(resource["video"])
+            if not d.get("links"):
+                d["links"] = copy.deepcopy(resource["links"])
+            if not d.get("learn"):
+                d["learn"] = [f"{d.get('title', topic)} — key ideas"]
+            if not d.get("assignment"):
+                d["assignment"] = f"Practise {d.get('title', topic)} and save your work."
+            d["detail"] = True
+            days.append(d)
             continue
         title_tpl, assignment = DAY_PATTERNS[i]
         days.append({
             "day": start_day + i,
             "title": title_tpl.format(t=topic),
             "learn": [f"{topic} — key ideas", f"{topic} — worked examples"],
-            "video": None,
-            "links": [],
+            "video": copy.deepcopy(resource["video"]),
+            "links": copy.deepcopy(resource["links"]),
             "assignment": assignment,
-            "detail": False,
+            "detail": True,
         })
     return days
 
 
 def build_roadmap(slug, title, goal, level, duration, week_titles, detailed_week1=None):
+    resource = resource_for_goal(goal or title)
     months = []
     day = 0
     for wi, wt in enumerate(week_titles):
-        days = _week_days(wt, wi + 1, day + 1,
+        days = _week_days(wt, wi + 1, day + 1, resource,
                           detailed_days=detailed_week1 if wi == 0 else None)
         day += 7
         mi = wi // 4
@@ -213,29 +233,88 @@ SPECS = [
      ["JavaScript for Node", "Node.js Basics", "Modules & npm",
       "Express Basics", "REST APIs", "Databases with Node",
       "Authentication", "Node.js Project"], None),
+    ("graphic-design", "Graphic Design", "Graphic Design", "Beginner", "2 months",
+     ["Design Basics", "Colour & Typography", "Photoshop Basics",
+      "Illustrator Basics", "Logo Design", "Poster & Social Media Design",
+      "Branding Basics", "Design Portfolio Project"], None),
+    ("video-editing", "Video Editing", "Video Editing", "Beginner", "2 months",
+     ["Video Editing Basics", "Editing Tools & Setup", "Cuts, Transitions & Effects",
+      "Colour Correction", "Audio & Sound", "Motion Graphics Basics",
+      "YouTube Video Project", "Editing Portfolio"], None),
+    ("content-writing", "Content Writing", "Content Writing", "Beginner", "1 month",
+     ["Writing Basics", "Blog Writing", "Copywriting", "SEO Writing & Portfolio"], None),
+    ("seo", "SEO", "SEO", "Beginner", "2 months",
+     ["SEO Fundamentals", "Keyword Research", "On-Page SEO", "Technical SEO",
+      "Link Building", "Local SEO", "SEO Tools & Analytics", "SEO Project"], None),
+    ("blockchain", "Blockchain", "Blockchain", "Intermediate", "3 months",
+     ["Blockchain Basics", "How Crypto Works", "Solidity Basics", "Smart Contracts",
+      "Ethereum & Web3", "dApps", "DeFi Basics", "Security & Audits",
+      "Blockchain Projects", "Testing & Deployment", "Portfolio", "Final Review"], None),
+    ("wordpress", "WordPress", "WordPress", "Beginner", "1 month",
+     ["WordPress Basics", "Themes & Customisation", "Plugins & Pages",
+      "WordPress Website Project"], None),
+    ("android", "Android Development", "Android Development", "Beginner", "3 months",
+     ["Kotlin Basics", "Android Studio Setup", "Layouts & UI",
+      "Activities & Navigation", "Data & APIs", "Room Database", "Firebase",
+      "Material Design", "Testing", "Publishing to Play Store",
+      "Android App Project", "Final Review"], None),
+    ("ios", "iOS Development", "iOS Development", "Beginner", "3 months",
+     ["Swift Basics", "Xcode Setup", "SwiftUI Basics", "Layouts & Views",
+      "Navigation", "Data & APIs", "Core Data", "App Design", "Testing",
+      "App Store Publishing", "iOS App Project", "Final Review"], None),
+    ("game-development", "Game Development", "Game Development", "Beginner", "3 months",
+     ["Game Design Basics", "Unity Setup", "C# Basics", "2D Game Development",
+      "Physics & Animation", "UI & Sound", "3D Basics", "Level Design",
+      "Mobile Games", "Testing & Polish", "Game Project", "Publishing & Portfolio"], None),
+    ("data-engineering", "Data Engineering", "Data Engineering", "Intermediate", "3 months",
+     ["Data Engineering Basics", "Python for Data", "SQL Deep Dive", "Data Pipelines",
+      "ETL & ELT", "Apache Spark Basics", "Cloud Data (AWS/GCP)", "Data Warehousing",
+      "Streaming Data", "Data Quality & Testing", "Data Project",
+      "Portfolio & Interviews"], None),
+    ("product-management", "Product Management", "Product Management", "Beginner", "2 months",
+     ["Product Basics", "User Research", "Product Strategy", "Roadmapping",
+      "Agile & Scrum", "Analytics & Metrics", "Go-to-Market",
+      "Product Case Study Project"], None),
+    ("ecommerce", "E-commerce", "E-commerce", "Beginner", "2 months",
+     ["E-commerce Basics", "Shopify Setup", "Product Pages & Pricing",
+      "Payments & Shipping", "Store Design", "Marketing & SEO",
+      "Ads & Social Selling", "Store Launch Project"], None),
 ]
 
 
 def seed_library():
+    """Insert any missing seed roadmaps and upgrade the existing
+    system-seeded ones to the current complete content (every day with
+    video, links and assignment). User-generated and admin roadmaps are
+    never touched (they have a different created_by). Returns the number
+    of roadmaps inserted or upgraded. Safe to run on every startup."""
     conn = connect()
     try:
-        count = conn.execute("SELECT COUNT(*) FROM roadmaps").fetchone()[0]
-        if count > 0:
-            return 0
-        added = 0
+        changed = 0
         for spec in SPECS:
             slug, title, goal, level, duration, weeks, detailed = spec
             data = build_roadmap(slug, title, goal, level, duration, weeks, detailed)
             desc = f"A complete {duration} roadmap to become a {title} — {len(weeks)} weeks, {data['total_days']} days."
-            conn.execute(
-                """INSERT INTO roadmaps (slug, title, goal, level, duration, total_days,
-                   description, data, is_library, times_used, created_by, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 'system', ?)""",
-                (slug, title, goal, level, duration, data["total_days"], desc,
-                 jdumps(data), now_iso()),
-            )
-            added += 1
+            row = conn.execute(
+                "SELECT created_by FROM roadmaps WHERE slug = ?", (slug,)).fetchone()
+            if row is None:
+                conn.execute(
+                    """INSERT INTO roadmaps (slug, title, goal, level, duration, total_days,
+                       description, data, is_library, times_used, created_by, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 'system', ?)""",
+                    (slug, title, goal, level, duration, data["total_days"], desc,
+                     jdumps(data), now_iso()),
+                )
+                changed += 1
+            elif row["created_by"] == "system":
+                # Upgrade the seed content in place (keeps title/level/
+                # duration in case an admin changed them).
+                conn.execute(
+                    "UPDATE roadmaps SET total_days = ?, data = ? WHERE slug = ?",
+                    (data["total_days"], jdumps(data), slug),
+                )
+                changed += 1
         conn.commit()
-        return added
+        return changed
     finally:
         conn.close()

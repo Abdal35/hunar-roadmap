@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../api';
+import api, { getUser } from '../api';
 import { SAMPLE_PROFILE } from '../data';
+import PlanCard from '../components/PlanCard';
 function DRow({k,v}){ return <div className="flex justify-between gap-4 py-2 border-b border-[#EDE9FE] dark:border-white/5 last:border-0"><span className="text-sm text-[#5B6472] dark:text-slate-400">{k}</span><span className="text-sm font-semibold text-right">{v}</span></div> }
 export default function Profile(){
-  const [p,setP]=useState(SAMPLE_PROFILE);
-  useEffect(()=>{ api.getProfile().then(d=>{ if(d && d.name) setP({...SAMPLE_PROFILE,...d}) }).catch(()=>{}) },[]);
+  const user=getUser();
+  // The name shown is always the user's OWN name from their account —
+  // never a sample name — until their saved profile overrides it.
+  const [p,setP]=useState({...SAMPLE_PROFILE,name:user?.name||''});
+  useEffect(()=>{ api.getProfile().then(d=>{ if(d && d.name) setP({...SAMPLE_PROFILE,name:user?.name||'',...d}) }).catch(()=>{}) },[]);
   const pct=100;
   return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
     {/* Banner header card — NO pagehead */}
@@ -17,7 +21,7 @@ export default function Profile(){
       <div className="px-5 md:px-6 pb-5 relative">
         <div className="w-20 h-20 md:w-24 md:h-24 rounded-full bg-[#7C3AED] text-white flex items-center justify-center text-[28px] md:text-3xl font-extrabold border-4 border-white dark:border-[#151522] -mt-10 md:-mt-12 relative z-10">{(p.name||'M')[0].toUpperCase()}</div>
         <div className="pt-3">
-          <div className="flex items-center gap-2 flex-wrap"><h1 className="text-[22px] md:text-[26px] font-extrabold">{p.name}</h1><span className="text-xs font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1">Free plan</span></div>
+          <div className="flex items-center gap-2 flex-wrap"><h1 className="text-[22px] md:text-[26px] font-extrabold">{p.name}</h1><span className="text-xs font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1">{(getUser()?.plan||'free')==='free'?'Free plan':'Pro plan'}</span></div>
           <p className="text-[15px] font-semibold mt-0.5">{p.headline||'Aspiring '+p.goal}</p>
           <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1">{p.level} · {p.interests?.[0]||'Web Development'} · {p.time_per_day} every evening · {p.language} · Member since {p.member_since||'Nov 2026'}</p>
           <div className="mt-3"><div className="flex justify-between text-[13px] font-semibold"><span>Profile complete</span><span className="text-[#7C3AED] dark:text-[#8B5CF6]">{pct}%</span></div>
@@ -52,6 +56,10 @@ export default function Profile(){
       <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm md:col-span-2">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">LEARNING</h2>
         <div className="grid sm:grid-cols-2 gap-x-8 mt-1"><DRow k="Learning style" v={p.learning_style}/><DRow k="Time every day" v={p.time_per_day+' · evenings'}/><DRow k="Best time to learn" v="Evenings"/><DRow k="Language" v={p.language}/><DRow k="Pace" v="Steady · 1 day at a time"/></div>
+      </section>
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm md:col-span-2">
+        <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">PLAN</h2>
+        <div className="mt-3"><PlanCard plan={getUser()?.plan}/></div>
       </section>
     </div>
   </div>

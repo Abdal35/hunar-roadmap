@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api, { saveAuth } from '../../api';
 export default function AdminLogin(){
-  const nav=useNavigate(); const [email,setEmail]=useState(''); const [password,setPassword]=useState('');
+  const nav=useNavigate(); const [username,setUsername]=useState(''); const [password,setPassword]=useState('');
   const [err,setErr]=useState(''); const [busy,setBusy]=useState(false);
   const submit=async(e)=>{ e.preventDefault(); setErr(''); setBusy(true);
     try{
-      const d=await api.login(email,password);
+      const d=await api.login(username,password);
       const u=d.user||{};
       if(!(u.is_admin===true || u.is_staff===true || u.role==='admin')){ setErr('Not an admin account — this account cannot enter the admin panel.'); setBusy(false); return }
       saveAuth(d.token,u); nav('/admin');
@@ -28,8 +28,8 @@ export default function AdminLogin(){
         <h2 className="text-[24px] md:text-[28px] font-extrabold">Admin sign in</h2>
         <p className="text-[#4B5563] text-[15px] mt-1.5">Enter your admin details to continue.</p>
         <form onSubmit={submit}>
-          <label className="block text-sm font-bold mt-4 mb-1.5">Email address</label>
-          <input value={email} onChange={e=>setEmail(e.target.value)} type="email" required placeholder="admin@hunar.app" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 text-[15px]"/>
+          <label className="block text-sm font-bold mt-4 mb-1.5">Username</label>
+          <input value={username} onChange={e=>setUsername(e.target.value)} required placeholder="Enter your username" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 text-[15px]"/>
           <label className="block text-sm font-bold mt-4 mb-1.5">Password</label>
           <input value={password} onChange={e=>setPassword(e.target.value)} type="password" required placeholder="Enter your password" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 text-[15px]"/>
           {err && <p className="text-red-600 text-sm font-semibold mt-3">{err}</p>}

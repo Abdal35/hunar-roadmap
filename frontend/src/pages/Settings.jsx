@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { clearAuth, getUser } from '../api';
 import { useTheme, useSettings } from '../theme';
 import { CSBlock } from '../components/Shell';
+import PlanCard from '../components/PlanCard';
 
 function Toggle({on,onChange}){ return <button type="button" role="switch" aria-checked={on} onClick={()=>onChange(!on)} className={"w-12 h-7 rounded-full p-1 shrink-0 transition "+(on?'bg-[#7C3AED]':'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow transition "+(on?'ml-5':'ml-0')}/></button> }
 function Row({title,sub,value,onToggle,action}){
@@ -24,9 +25,13 @@ export default function Settings(){
     <div className="grid md:grid-cols-2 gap-4 md:gap-6 items-start">
       <div className="space-y-4 md:space-y-6">
         <Card title="ACCOUNT">
-          <Row title="Name" sub={user?.name||'Muhammad'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Edit profile</Link>}/>
-          <Row title="Plan" sub="Free plan"/>
+          <Row title="Name" sub={user?.name||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Edit profile</Link>}/>
+          <Row title="Username" sub={user?.username||'Not set'}/>
+          <Row title="Plan" sub={(user?.plan||'free')==='free'?'Free plan':'Pro plan'}/>
           <Row title="Change password" sub="Update your sign-in password" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold cursor-pointer" onClick={()=>alert('Password change is not available from the backend yet.')}>Change</span>}/>
+        </Card>
+        <Card title="PLAN">
+          <PlanCard plan={user?.plan}/>
         </Card>
         <Card title="NOTIFICATIONS">
           <Row title="Daily progress report" sub="Every evening at 9:00 PM" value={t('daily_report')} onToggle={v=>update({daily_report:v})}/>
