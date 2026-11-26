@@ -17,7 +17,9 @@ through chat. Only Settings is a separate page.
 ## Stack
 
 - Backend: **FastAPI + SQLite** (`backend/`) — one agent (Roadmap Agent),
-  Groq via OpenAI-compatible endpoint, model `openai/gpt-oss-120b`.
+  multi-provider LLM routing: Groq, Gemini and Claude built in, plus
+  admin-added custom models via a generic OpenAI-compatible adapter
+  (Kimi, DeepSeek, OpenRouter, OpenAI, Together, Mistral, xAI presets).
 - Frontend: **React + Vite + Tailwind** (`frontend/`) — Lavender/Violet
   theme, light + dark mode, mobile app-like / desktop web-like.
 - Custom **admin panel** (`/admin`) — Dashboard, Users, Roadmap Library,
@@ -47,16 +49,31 @@ single origin.
 
 | Var | Purpose |
 |---|---|
-| `GROQ_API_KEY` | Groq key — only used when a requested roadmap has no library match. Never hardcoded, never committed. Without it, unknown roadmaps return a clearly-labelled template (`status: "template"`). |
+| `GROQ_API_KEY` | Groq key (env fallback when no Groq key is stored in the admin panel) — only used when a requested roadmap has no library match. Never hardcoded, never committed. Without it, unknown roadmaps return a clearly-labelled template (`status: "template"`). |
+| `GEMINI_API_KEY` | Gemini key — env fallback when no Gemini key is stored in the admin panel. |
+| `ANTHROPIC_API_KEY` | Claude key — env fallback when no Claude key is stored in the admin panel. |
+| `FERNET_KEY` | Fernet key that encrypts provider API keys stored in the DB. **Set the same value in every environment that reads this database** — if it is missing or changes, stored keys cannot be decrypted. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |
 | `JWT_SECRET` | Secret for signing JWTs. Change it in production. |
 | `ADMIN_EMAIL` | Email of the first admin. When a user registers or logs in with this email (case-insensitive), they are promoted to admin (`is_admin=true`) on that first login. Set it **before** the admin's first login, e.g. `ADMIN_EMAIL=admin@example.com ./run.sh`. |
+
+## Providers
+
+Chat and roadmap generation use the **active provider**, changeable from
+the admin panel (`/admin/providers`) without a restart. Built in: **Groq**
+(default `openai/gpt-oss-120b`), **Gemini** (`gemini-3.5-flash-lite`),
+**Claude** (`claude-sonnet-4-5`). The admin can also add **custom models**
+— any OpenAI-compatible API (Kimi, DeepSeek, OpenRouter, OpenAI, Together,
+Mistral, xAI presets) — through a guided 3-step add flow (pick provider →
+paste key → Fetch models → pick from the live list). Keys are stored
+Fernet-encrypted and never returned by any API.
 
 ## Admin panel
 
 - Admin login: `/admin/login` (separate from the user login).
 - Admin pages: `/admin` (Dashboard), `/admin/users`, `/admin/roadmaps`
-  (library CRUD — the key admin function), `/admin/providers` (Groq status
-  + Test connection; the key value is **never** shown or returned),
+  (library CRUD — the key admin function), `/admin/providers` (Groq,
+  Gemini, Claude + custom models: set keys, Test, Activate, change model,
+  add custom models; the key value is **never** shown or returned),
   `/admin/reports`, `/admin/settings`.
 - Every `/api/admin/*` endpoint requires a JWT with `is_admin=true`,
   otherwise 403.
@@ -76,7 +93,12 @@ Auth: `Authorization: Bearer <JWT>`.
 - `GET /api/progress`, `GET /api/reminders`
 - Admin: `GET /api/admin/stats`, `GET/PATCH /api/admin/users[/...]`,
   `GET/POST/PUT/DELETE /api/admin/roadmaps[/...]`,
-  `GET /api/admin/providers`, `POST /api/admin/providers/test`,
+  `GET /api/admin/providers`, `POST /api/admin/providers/{slug}/key`,
+  `POST /api/admin/providers/{slug}/activate`,
+  `POST /api/admin/providers/{slug}/model`,
+  `POST /api/admin/providers/{slug}/test`,
+  `GET/POST/PUT/DELETE /api/admin/models[/...]`,
+  `GET /api/admin/models/fetch`, `POST /api/admin/models/fetch`,
   `GET /api/admin/reports`, `GET /api/admin/activity`
 
 ## Roadmap library (22, seeded on first start)

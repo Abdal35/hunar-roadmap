@@ -173,7 +173,7 @@ async def chat(body: ChatIn, user: dict = Depends(get_current_user)):
                 goal = profile.get("goal")
             status, roadmap = await generate_roadmap_for_user(conn, user_id, goal)
             _set_state(conn, user_id, "done", FIELD_ORDER)
-            note = (" (built from a template — no AI key is set, so this is a starter outline)"
+            note = (" (built from a template — the AI provider was not available, so this is a starter outline)"
                     if status == "template" else "")
             return {"reply": f"Your roadmap is ready — see it on the Roadmap page.{note}",
                     "stage": "done", "roadmap_ready": True,
@@ -211,7 +211,7 @@ async def chat(body: ChatIn, user: dict = Depends(get_current_user)):
             if low.strip() in ("yes", "yeah", "sure", "ok", "okay", "please", "yes please") or "build" in low:
                 status, roadmap = await generate_roadmap_for_user(conn, user_id, profile.get("goal"))
                 _set_state(conn, user_id, "done", FIELD_ORDER)
-                note = (" (built from a template — no AI key is set, so this is a starter outline)"
+                note = (" (built from a template — the AI provider was not available, so this is a starter outline)"
                         if status == "template" else "")
                 return {"reply": f"Your roadmap is ready — see it on the Roadmap page.{note}",
                         "stage": "done", "roadmap_ready": True, "roadmap_slug": roadmap["slug"],

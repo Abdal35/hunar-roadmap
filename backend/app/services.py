@@ -4,7 +4,8 @@ from datetime import date, timedelta
 
 from .db import (get_profile_row, get_roadmap, get_user_roadmap_slug, jdumps, jloads,
                  log_activity, now_iso, profile_to_dict, today_str)
-from .groq import build_template_roadmap, generate_roadmap_via_groq, groq_key_set, slugify
+from .groq import build_template_roadmap, slugify
+from .llm import ProviderAuthError, generate_roadmap_via_llm, llm_available
 
 
 def normalize_goal(goal: str) -> str:
@@ -89,9 +90,13 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str):
         conn.commit()
         return "ready", get_roadmap(conn, match["slug"])
 
-    if groq_key_set():
+    if llm_available(conn):
         try:
-            data = await generate_roadmap_via_groq(goal, level, duration)
+            data = await generate_roadmap_via_llm(conn, goal, level, duration)
+        except ProviderAuthError:
+            # The active provider rejected its key: it is already marked
+            # down in the admin panel. Fall through to the template.
+            data = None
         except Exception:
             data = None
         if data:
@@ -102,7 +107,8 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str):
             conn.commit()
             return "ready", get_roadmap(conn, data["slug"])
 
-    # No match and (no key or Groq failed): honest labelled template.
+    # No match and (no provider key, or the provider failed): honest
+    # labelled template.
     data = build_template_roadmap(goal, level, duration)
     save_roadmap_row(conn, data, 0, f"user:{user_id}")
     attach_roadmap(conn, user_id, data["slug"])

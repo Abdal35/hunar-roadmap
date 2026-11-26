@@ -10,10 +10,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from ..auth import require_admin
+from ..crypto import encrypt_key
 from ..db import (connect, get_profile_row, get_roadmap, get_user_roadmap_slug, jdumps,
                   jloads, now_iso, profile_to_dict, roadmap_row_to_dict, row_to_dict,
                   today_str)
-from ..groq import GROQ_MODEL, groq_chat, groq_key_set, slugify
+from ..groq import slugify
+from ..llm import fetch_models_for, test_provider
+from .. import providers as prov
 from ..services import _done_days_all, compute_progress
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -270,21 +273,276 @@ def admin_delete_roadmap(slug: str, admin: dict = Depends(require_admin)):
         conn.close()
 
 
+# ---- Providers & custom models --------------------------------------------
+# Keys are Fernet-encrypted at rest and NEVER returned by any endpoint:
+# responses carry only key_set (bool). Leaving the key field blank on
+# edit keeps the stored key — there is no path that blanks it.
+
+
 @router.get("/providers")
-def providers(admin: dict = Depends(require_admin)):
-    return {"provider": "groq", "model": GROQ_MODEL, "key_set": groq_key_set()}
-
-
-@router.post("/providers/test")
-async def providers_test(admin: dict = Depends(require_admin)):
-    if not groq_key_set():
-        return {"ok": False, "error": "GROQ_API_KEY not set"}
+def list_providers(admin: dict = Depends(require_admin)):
+    conn = connect()
     try:
-        text, latency_ms = await groq_chat(
-            [{"role": "user", "content": "Reply with exactly: OK"}], timeout=60.0)
-        return {"ok": True, "latency_ms": latency_ms, "reply": text.strip()[:50]}
-    except Exception as e:
-        return {"ok": False, "error": str(e)[:300]}
+        return {
+            "active_provider": prov.get_active_provider_id(conn),
+            "providers": prov.list_providers_public(conn),
+            "presets": prov.PRESETS,
+        }
+    finally:
+        conn.close()
+
+
+class ProviderKeyIn(BaseModel):
+    api_key: str
+
+
+@router.post("/providers/{slug}/key")
+def set_provider_key(slug: str, body: ProviderKeyIn, admin: dict = Depends(require_admin)):
+    slug = slug.lower()
+    if slug not in prov.PROVIDERS:
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    key = (body.api_key or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="API key must not be empty")
+    conn = connect()
+    try:
+        prov.set_provider_key(conn, slug, key)
+        return {"ok": True, "slug": slug, "key_set": True}
+    finally:
+        conn.close()
+
+
+@router.post("/providers/{slug}/activate")
+def activate_provider(slug: str, admin: dict = Depends(require_admin)):
+    slug = slug.lower()
+    if slug not in prov.PROVIDERS:
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    conn = connect()
+    try:
+        if not prov.provider_configured(conn, slug):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Add an API key for {prov.PROVIDERS[slug]['label']} first.",
+            )
+        prov.set_active_provider_id(conn, slug)
+        return {"ok": True, "active_provider": slug}
+    finally:
+        conn.close()
+
+
+class ProviderModelIn(BaseModel):
+    model: str
+
+
+@router.post("/providers/{slug}/model")
+def set_provider_model(slug: str, body: ProviderModelIn, admin: dict = Depends(require_admin)):
+    slug = slug.lower()
+    if slug not in prov.PROVIDERS:
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    model = (body.model or "").strip()
+    if not model:
+        raise HTTPException(status_code=400, detail="Model must not be empty")
+    conn = connect()
+    try:
+        prov.set_provider_model(conn, slug, model)
+        return prov.provider_public(conn, slug)
+    finally:
+        conn.close()
+
+
+@router.post("/providers/{slug}/test")
+async def test_provider_endpoint(slug: str, admin: dict = Depends(require_admin)):
+    slug = slug.lower()
+    if slug not in prov.PROVIDERS:
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    conn = connect()
+    try:
+        return await test_provider(conn, slug)
+    finally:
+        conn.close()
+
+
+def _unique_slug(conn, base: str) -> str:
+    slug = slugify(base) or "model"
+    candidate = slug
+    n = 2
+    while conn.execute(
+        "SELECT 1 FROM custom_models WHERE slug = ?", (candidate,)
+    ).fetchone():
+        candidate = f"{slug}-{n}"
+        n += 1
+    return candidate
+
+
+def _valid_base_url(url: str) -> bool:
+    return url.startswith("http://") or url.startswith("https://")
+
+
+@router.get("/models")
+def list_custom_models(admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        return prov.list_custom_models_public(conn)
+    finally:
+        conn.close()
+
+
+class CustomModelCreate(BaseModel):
+    provider: str
+    model: str
+    base_url: str | None = None
+    api_key: str
+    display_name: str | None = None
+
+
+@router.post("/models")
+def create_custom_model(body: CustomModelCreate, admin: dict = Depends(require_admin)):
+    provider = (body.provider or "").strip().lower()
+    model = (body.model or "").strip()
+    api_key = (body.api_key or "").strip()
+    if provider not in prov.PRESET_MAP and provider != "custom":
+        raise HTTPException(status_code=400, detail="Unknown provider preset")
+    if not model:
+        raise HTTPException(status_code=400, detail="Model must not be empty")
+    if not api_key:
+        raise HTTPException(status_code=400, detail="API key must not be empty")
+    base_url = (body.base_url or "").strip()
+    if not base_url and provider in prov.PRESET_MAP:
+        base_url = prov.PRESET_MAP[provider]["base_url"]
+    if not _valid_base_url(base_url):
+        raise HTTPException(
+            status_code=400,
+            detail="base_url must be an http(s) URL, e.g. https://api.moonshot.ai/v1.",
+        )
+    display_name = (body.display_name or "").strip() or model
+    conn = connect()
+    try:
+        slug = _unique_slug(conn, display_name)
+        conn.execute(
+            """INSERT INTO custom_models
+               (slug, provider, model, display_name, base_url, api_key_encrypted,
+                is_active, status, last_error, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, 1, 'unknown', '', ?)""",
+            (slug, provider, model, display_name, base_url, encrypt_key(api_key),
+             now_iso()),
+        )
+        conn.commit()
+        return prov.custom_model_public(prov.get_custom_model(conn, slug))
+    finally:
+        conn.close()
+
+
+class CustomModelUpdate(BaseModel):
+    provider: str | None = None
+    model: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+    display_name: str | None = None
+    is_active: bool | None = None
+
+
+@router.put("/models/{slug}")
+def update_custom_model(slug: str, body: CustomModelUpdate, admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        row = prov.get_custom_model(conn, slug)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Custom model not found")
+        provider = (body.provider or row["provider"]).strip().lower()
+        if provider not in prov.PRESET_MAP and provider != "custom":
+            raise HTTPException(status_code=400, detail="Unknown provider preset")
+        base_url = (body.base_url if body.base_url is not None else row["base_url"]).strip()
+        if not _valid_base_url(base_url):
+            raise HTTPException(status_code=400, detail="base_url must be an http(s) URL.")
+        model = (body.model if body.model is not None else row["model"]).strip()
+        if not model:
+            raise HTTPException(status_code=400, detail="Model must not be empty")
+        display_name = (body.display_name if body.display_name is not None
+                        else row["display_name"]).strip() or model
+        conn.execute(
+            """UPDATE custom_models SET provider=?, model=?, display_name=?,
+               base_url=?, is_active=? WHERE slug=?""",
+            (provider, model, display_name, base_url,
+             1 if (body.is_active if body.is_active is not None else row["is_active"]) else 0,
+             slug),
+        )
+        # A blank/missing key keeps the stored key — there is no path
+        # that blanks it.
+        if (body.api_key or "").strip():
+            conn.execute(
+                "UPDATE custom_models SET api_key_encrypted = ? WHERE slug = ?",
+                (encrypt_key(body.api_key.strip()), slug),
+            )
+        conn.commit()
+        return prov.custom_model_public(prov.get_custom_model(conn, slug))
+    finally:
+        conn.close()
+
+
+@router.delete("/models/{slug}")
+def delete_custom_model(slug: str, admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        if prov.get_custom_model(conn, slug) is None:
+            raise HTTPException(status_code=404, detail="Custom model not found")
+        conn.execute("DELETE FROM custom_models WHERE slug = ?", (slug,))
+        if prov.get_active_provider_id(conn) == f"{prov.CUSTOM_PREFIX}{slug}":
+            prov.set_active_provider_id(conn, prov.DEFAULT_PROVIDER)
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+@router.post("/models/{slug}/activate")
+def activate_custom_model(slug: str, admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        row = prov.get_custom_model(conn, slug)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Custom model not found")
+        from ..crypto import decrypt_key
+        if not decrypt_key(row["api_key_encrypted"] or ""):
+            raise HTTPException(status_code=400, detail="Add an API key for this model first.")
+        if not row["is_active"]:
+            raise HTTPException(status_code=400, detail="This model is disabled.")
+        prov.set_active_provider_id(conn, f"{prov.CUSTOM_PREFIX}{slug}")
+        return {"ok": True, "active_provider": f"{prov.CUSTOM_PREFIX}{slug}"}
+    finally:
+        conn.close()
+
+
+@router.get("/models/fetch")
+def fetch_models_get(provider: str = Query(default=""),
+                     api_key: str = Query(default=""),
+                     base_url: str = Query(default=""),
+                     admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        ok, result = fetch_models_for(conn, provider, api_key or None, base_url or None)
+    finally:
+        conn.close()
+    if ok:
+        return {"ok": True, "models": result}
+    return {"ok": False, "error": result}
+
+
+class FetchModelsIn(BaseModel):
+    provider: str
+    api_key: str | None = None
+    base_url: str | None = None
+
+
+@router.post("/models/fetch")
+def fetch_models_post(body: FetchModelsIn, admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        ok, result = fetch_models_for(conn, body.provider, body.api_key, body.base_url)
+    finally:
+        conn.close()
+    if ok:
+        return {"ok": True, "models": result}
+    return {"ok": False, "error": result}
 
 
 def _streak_for(conn, user_id, on_date):

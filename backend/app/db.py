@@ -112,6 +112,36 @@ def init_db() -> None:
                 detail TEXT,
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS providers (
+                slug TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                api_key_encrypted TEXT NOT NULL DEFAULT '',
+                active_model TEXT NOT NULL DEFAULT '',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'unknown',
+                last_error TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS custom_models (
+                slug TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                model TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                base_url TEXT NOT NULL,
+                api_key_encrypted TEXT NOT NULL DEFAULT '',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'unknown',
+                last_error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            INSERT OR IGNORE INTO settings (key, value) VALUES ('active_provider', 'groq');
+            INSERT OR IGNORE INTO providers (slug, name, active_model) VALUES
+                ('groq', 'Groq', 'openai/gpt-oss-120b'),
+                ('gemini', 'Gemini', 'gemini-3.5-flash-lite'),
+                ('claude', 'Claude', 'claude-sonnet-4-5');
             """
         )
         conn.commit()
