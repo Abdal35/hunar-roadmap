@@ -42,9 +42,14 @@ export default function App(){
     <Route path="/login" element={<Login/>}/>
     <Route path="/register" element={<Register/>}/>
     <Route path="/admin/login" element={<AdminLogin/>}/>
+    {/* Home is PUBLIC: a guest lands on the welcome/chat page directly.
+        Login/register is asked only when the guest tries to use a feature
+        (send a message, open history, etc.) — see Home.jsx. */}
+    <Route element={<UserShell/>}>
+      <Route path="/" element={<Home/>}/>
+    </Route>
     <Route element={<RequireAuth/>}>
       <Route element={<UserShell/>}>
-        <Route path="/" element={<Home/>}/>
         <Route path="/roadmap" element={<Roadmap/>}/>
         <Route path="/tasks" element={<TasksReport/>}/>
         <Route path="/profile" element={<Profile/>}/>

@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../api';
+import api, { getToken } from '../api';
 import { SAMPLE_REMINDERS } from '../data';
 import I from './icons';
 // Global toast, non-modal, no scrim. Shows only with a pending task and
-// only if not dismissed this session.
+// only if not dismissed this session. Never shown to a guest (no token):
+// a guest has no tasks, and the reminder must not show personal data.
 export default function ReminderPopup(){
   const [rem,setRem]=useState(null);
   const [dismissed,setDismissed]=useState(()=>sessionStorage.getItem('hunar-reminder-dismissed')==='1');
   useEffect(()=>{
-    if(dismissed) return;
+    if(!getToken() || dismissed) return;
     let live=true;
     api.getReminders().then(r=>{ if(live && Array.isArray(r) && r.length) setRem(r[0]) })
       .catch(()=>{ if(live) setRem(SAMPLE_REMINDERS[0]) });
     return ()=>{ live=false };
   },[dismissed]);
-  if(!rem || dismissed) return null;
+  if(!getToken() || !rem || dismissed) return null;
   const dismiss=()=>{ setDismissed(true); sessionStorage.setItem('hunar-reminder-dismissed','1') };
   return <div className="fixed z-40 right-4 bottom-[76px] md:bottom-5 md:right-5 left-4 md:left-auto md:w-[340px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-4">
     <div className="flex items-start justify-between gap-2">

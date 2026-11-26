@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import api, { getUser } from '../api';
-import { SAMPLE_PROFILE, SAMPLE_PROGRESS } from '../data';
+import api, { getToken, getUser } from '../api';
+import { SAMPLE_PROGRESS } from '../data';
 import I from '../components/icons';
 
 const ROTATING=['Building your day-by-day plan…','Picking the best videos for you…','Lining up your first week…','Checking the links still work…','Almost there — your roadmap is taking shape…'];
@@ -18,12 +18,17 @@ const ACTIVE_THREAD_KEY='hunar_active_thread';
 const formatThreadDate=(iso)=>{ try{ const d=new Date(iso); if(isNaN(d)) return ''; return d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' · '+d.toLocaleDateString('en-GB',{weekday:'short'}); }catch(e){ return '' } };
 
 export default function Home(){
-  const user=getUser(); const name=(user?.name||SAMPLE_PROFILE.name||'there').split(' ')[0];
+  // A guest has no token: the Home page is public for them (welcome only,
+  // no personal data), and any use of a feature shows the login prompt.
+  const isGuest=!getToken();
+  const user=getUser(); const name=user ? (user.name||'there').split(' ')[0] : '';
   const [msgs,setMsgs]=useState([]); const [input,setInput]=useState('');
   const [generating,setGenerating]=useState(false); const [buildingRoadmap,setBuildingRoadmap]=useState(false); const [rot,setRot]=useState(0);
   const [engaging,setEngaging]=useState([]); const [roadmapReady,setRoadmapReady]=useState(null);
   const [historyOpen,setHistoryOpen]=useState(false); const [threads,setThreads]=useState([]);
   const [threadId,setThreadId]=useState(null);
+  // Login/register prompt shown when a guest tries to use a feature.
+  const [showAuthPrompt,setShowAuthPrompt]=useState(false);
   const [profile,setProfile]=useState(null); const [progress,setProgress]=useState(SAMPLE_PROGRESS);
   const [error,setError]=useState(''); const bottomRef=useRef(null); const nav=useNavigate();
   // "Your profile is ready" card: shown ONLY in the session where the
@@ -50,7 +55,8 @@ export default function Home(){
   // On mount, restore the thread the user was last in (stored locally).
   // If that thread is gone, fall back to the most recent thread with
   // messages. Returning to Home therefore shows the SAME chat.
-  useEffect(()=>{ api.getProfile().then(setProfile).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{});
+  // A guest makes NO API calls here — the welcome page is public.
+  useEffect(()=>{ if(isGuest) return; api.getProfile().then(setProfile).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{});
     api.listChatThreads().then(async d=>{ const list=(d.threads||[]).filter(t=>t.message_count>0); setThreads(list); if(list.length===0) return;
       let active=null; try{ active=parseInt(localStorage.getItem(ACTIVE_THREAD_KEY)||'',10)||null; }catch(e){}
       if(active && list.some(t=>t.id===active)){ await openThread(active); return; }
@@ -62,6 +68,10 @@ export default function Home(){
   const profileComplete = !!(profile && profile.goal && profile.level && profile.time_per_day && profile.duration);
 
   const send=async(text)=>{
+    // A guest cannot chat: show the login/register prompt instead. No API
+    // call is made (it would 401) and the typed text stays in the input,
+    // so the user can send it right after logging in.
+    if(!getToken()){ setShowAuthPrompt(true); return; }
     const msg=(text||input).trim(); if(!msg||generating) return;
     setInput(''); setError(''); setRoadmapReady(null); setShowProfileCard(false);
     const wasComplete=profileComplete;
@@ -88,11 +98,12 @@ export default function Home(){
     }finally{ setGenerating(false); setBuildingRoadmap(false) }
   };
   // Start a new chat: a NEW thread on the backend. The previous thread is
-  // never deleted or cleared — it stays in "Your chats".
-  const startNew=async()=>{ setHistoryOpen(false); setMsgs([]); setRoadmapReady(null); setEngaging([]); setError(''); setThreadId(null); setShowProfileCard(false);
+  // never deleted or cleared — it stays in "Your chats". A guest is asked
+  // to log in instead (no thread can be created without an account).
+  const startNew=async()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setHistoryOpen(false); setMsgs([]); setRoadmapReady(null); setEngaging([]); setError(''); setThreadId(null); setShowProfileCard(false);
     try{ localStorage.removeItem(ACTIVE_THREAD_KEY); }catch(e){}
     try{ const t=await api.createChatThread(); setThreadId(t.id); try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(t.id)); }catch(e){} }catch(e){ /* send() creates one on demand */ } };
-  const startRoadmap=(title)=>{ setMsgs([{role:'agent',text:`Great choice — ${title}! Tell me a little more: how many hours can you learn each day?`} ]); send(`I want to become a ${title.toLowerCase()}`) };
+  const startRoadmap=(title)=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setMsgs([{role:'agent',text:`Great choice — ${title}! Tell me a little more: how many hours can you learn each day?`} ]); send(`I want to become a ${title.toLowerCase()}`) };
 
   // Delete a chat (two taps: tap trash, then confirm). The active thread
   // is cleared too when it is the one being deleted.
@@ -107,23 +118,25 @@ export default function Home(){
     try{ await api.renameChatThread(id,title); setRenamingId(null); refreshThreads(); }catch(e){ setError('Could not rename that chat — please try again.'); }
   };
 
-  // Expose "+ New" to the Shell top bar via a custom event bridge
-  useEffect(()=>{ const h=()=>setHistoryOpen(true); window.addEventListener('hunar:newchat',h); return ()=>window.removeEventListener('hunar:newchat',h) },[]);
+  // Expose "+ New" to the Shell top bar via a custom event bridge.
+  // A guest gets the login prompt instead of the history panel.
+  useEffect(()=>{ const h=()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setHistoryOpen(true); }; window.addEventListener('hunar:newchat',h); return ()=>window.removeEventListener('hunar:newchat',h) },[]);
 
   return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 flex flex-col min-h-full">
     {!chatting ? <>
       <div className="text-center pt-7 md:pt-[30px] pb-1">
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-3.5"/>
         <div className="w-16 h-1 rounded-full mx-auto mb-2.5" style={{background:'linear-gradient(90deg,#7C3AED,#A78BFA)'}}/>
-        <h1 className="text-[26px] md:text-[30px] font-extrabold tracking-tight">WELCOME BACK, <span className="text-[#7C3AED] dark:text-[#8B5CF6]">{name.toUpperCase()}</span></h1>
+        <h1 className="text-[26px] md:text-[30px] font-extrabold tracking-tight">{isGuest ? <>WELCOME TO <span className="text-[#7C3AED] dark:text-[#8B5CF6]">HUNAR</span></> : <>WELCOME BACK, <span className="text-[#7C3AED] dark:text-[#8B5CF6]">{name.toUpperCase()}</span></>}</h1>
         <p className="text-[#5B6472] dark:text-slate-400 text-[15px] mt-1.5">What is your goal today?</p>
         <p className="text-[#5B6472] dark:text-slate-400 text-sm mt-1">Tell me your goal. I will build your personal roadmap — day by day.</p>
+        {isGuest && <p className="text-sm mt-2.5"><button onClick={()=>nav('/login')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">Log in</button><span className="text-[#5B6472] dark:text-slate-400"> or </span><button onClick={()=>nav('/register')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">sign up — it's free</button><span className="text-[#5B6472] dark:text-slate-400"> to start chatting.</span></p>}
       </div>
-      {/* Stats — desktop only */}
-      <div className="hidden md:grid grid-cols-4 gap-3 mt-5">
+      {/* Stats — desktop only, logged-in users only (personal progress) */}
+      {!isGuest && <div className="hidden md:grid grid-cols-4 gap-3 mt-5">
         {[['2 days','Streak'],['7 / 10','Tasks done'],['3 hours','Learning time'],['12%','Roadmap done']].map(([v,l])=>(
           <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 text-center shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6]">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
-      </div>
+      </div>}
       <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-5 mb-2.5">POPULAR ROADMAPS — START IN ONE TAP</p>
       <div className="grid md:grid-cols-3 gap-3">
         {POPULAR.map(p=><button key={p.title} onClick={()=>startRoadmap(p.title)} className="text-left bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm hover:border-[#7C3AED] transition">
@@ -131,15 +144,19 @@ export default function Home(){
           <h3 className="font-bold text-[15px]">{p.title}</h3><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-1 leading-relaxed">{p.meta}</p>
           <span className="inline-block mt-2.5 text-xs font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1">{p.tag}</span></button>)}
       </div>
-      <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#7C3AED] rounded-2xl p-4 flex items-center gap-4 mt-4 shadow-sm">
+      {/* Continue Learning — logged-in users only (personal progress) */}
+      {!isGuest && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#7C3AED] rounded-2xl p-4 flex items-center gap-4 mt-4 shadow-sm">
         <div className="flex-1 min-w-0"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">CONTINUE LEARNING</p>
           <h3 className="font-bold text-[15px] mt-1">Today · Day 1 of 60 — HTML Basics</h3>
           <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-0.5">{progress.today_done} of {progress.today_total} tasks done today · Watch, read and submit your assignment</p>
           <div className="h-[7px] rounded-full bg-[#DDD6FE] dark:bg-white/10 mt-2 overflow-hidden"><i className="block h-full bg-[#7C3AED] rounded-full" style={{width:'66%'}}/></div></div>
         <Link to="/roadmap" className="bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2.5 rounded-full whitespace-nowrap shadow">Continue</Link>
-      </div>
+      </div>}
+      {/* This Week — logged-in users only (personal progress) */}
+      {!isGuest && <>
       <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-5 mb-2.5">THIS WEEK</p>
       <div className="flex gap-2">{WEEK.map((d,i)=><div key={d} className={"flex-1 rounded-xl py-2.5 text-center text-[11.5px] border "+(i===0?'bg-[#7C3AED] border-[#7C3AED] text-[#DDD6FE] font-semibold':i===1?'border-2 border-[#7C3AED] bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] font-bold':'bg-white dark:bg-[#151522] border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-400')}><span>{d}</span><b className={"block text-sm mt-0.5 "+(i===0?'text-white':i===1?'text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#1E1B4B] dark:text-slate-100')}>{i+1}{i===0?' ✓':''}</b></div>)}</div>
+      </>}
       <div className="flex gap-2 flex-wrap justify-center pt-4 pb-3">
         {['Show my full roadmap','What is Day 2?','Mark Day 1 done'].map(s=><button key={s} onClick={()=>send(s)} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-3.5 py-2 text-[13px] text-[#5B6472] dark:text-slate-300 shadow-sm">{s}</button>)}
       </div>
@@ -212,6 +229,21 @@ export default function Home(){
               </div>
             )}
           </div>)}
+      </div>
+    </>}
+    {/* Login/register prompt — shown when a guest tries to use a feature.
+        Closes on outside click (scrim) or the X. After logging in or
+        signing up, the user lands back on the Home page and can chat. */}
+    {showAuthPrompt && <>
+      <div className="fixed inset-0 bg-black/40 z-50" onClick={()=>setShowAuthPrompt(false)}/>
+      <div className="fixed z-[60] inset-x-4 top-[20%] md:inset-x-0 md:mx-auto md:max-w-sm bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-3xl shadow-2xl p-6 text-center">
+        <button aria-label="Close" onClick={()=>setShowAuthPrompt(false)} className="absolute top-3.5 right-3.5 text-[#5B6472] dark:text-slate-400">{I.x({width:18,height:18})}</button>
+        <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-3"/>
+        <h2 className="text-xl font-extrabold">Log in to start chatting</h2>
+        <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2 leading-relaxed">Log in or create a free account to chat with Hunar, build your profile and get your day-by-day roadmap.</p>
+        <button onClick={()=>nav('/login')} className="w-full mt-5 bg-[#7C3AED] text-white font-bold py-3 rounded-full shadow">Log in</button>
+        <button onClick={()=>nav('/register')} className="w-full mt-2.5 bg-[#EDE9FE] dark:bg-white/10 text-[#7C3AED] dark:text-[#8B5CF6] font-bold py-3 rounded-full">Sign up — it's free</button>
+        <button onClick={()=>setShowAuthPrompt(false)} className="mt-3 text-sm font-semibold text-[#5B6472] dark:text-slate-400">Not now</button>
       </div>
     </>}
   </div>

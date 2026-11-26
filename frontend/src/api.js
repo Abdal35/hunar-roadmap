@@ -12,7 +12,10 @@ async function req(path, opts={}){
   const t=getToken(); if(t) headers['Authorization']='Bearer '+t;
   let res;
   try{ res=await fetch('/api'+path,{...opts,headers}) }catch(e){ const err=new Error('Network error — backend not reachable'); err.network=true; throw err }
-  if(res.status===401){ clearAuth(); if(!location.pathname.startsWith('/login') && !location.pathname.startsWith('/admin/login')) location.href='/login'; const e=new Error('Unauthorized'); e.status=401; throw e }
+  // 401 -> redirect to /login, but ONLY when a token existed (an expired
+  // session). A guest with no token must never be bounced to /login by an
+  // accidental API call — the public Home page makes no such calls.
+  if(res.status===401){ const hadToken=!!t; clearAuth(); if(hadToken && !location.pathname.startsWith('/login') && !location.pathname.startsWith('/admin/login')) location.href='/login'; const e=new Error('Unauthorized'); e.status=401; throw e }
   let data=null; try{ data=await res.json() }catch{ data=null }
   if(!res.ok){ const e=new Error((data&&(data.detail||data.error||data.message))||('Request failed '+res.status)); e.status=res.status; e.data=data; throw e }
   return data;

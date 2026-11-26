@@ -11,7 +11,7 @@ export default function Register() {
     e.preventDefault(); setErr('');
     if (password !== confirm) { setErr('Passwords do not match.'); return; }
     setBusy(true);
-    try { const d = await api.register(name, username, email, password); saveAuth(d.token, d.user); nav('/profile/complete') }
+    try { const d = await api.register(name, username, email, password); saveAuth(d.token, d.user); nav('/') }
     catch (e2) { setErr(e2.network ? 'Backend is not running yet — check your connection and try again.' : (e2.message || 'Registration failed')) }
     finally { setBusy(false) }
   };
