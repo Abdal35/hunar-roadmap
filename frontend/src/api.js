@@ -30,6 +30,7 @@ export const api={
   getChatThread:(id)=>req('/chat/threads/'+id),
   sendChatThreadMessage:(id,message)=>req('/chat/threads/'+id+'/messages',{...j({message})}),
   deleteChatThread:(id)=>req('/chat/threads/'+id,{method:'DELETE'}),
+  renameChatThread:(id,title)=>req('/chat/threads/'+id,{method:'PATCH',body:JSON.stringify({title})}),
   listRoadmaps:()=>req('/roadmaps'),
   getRoadmapBySlug:(slug)=>req('/roadmaps/'+encodeURIComponent(slug)),
   generateRoadmap:(goal)=>req('/roadmap/generate',{...j({goal})}),

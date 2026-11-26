@@ -58,9 +58,11 @@ def seed_admin() -> dict | None:
     the admin never registers). ADMIN_USERNAME (default 'Admin'),
     ADMIN_PASSWORD (required — from the environment only, never a default)
     and ADMIN_EMAIL (default admin@hunar.app). If ADMIN_PASSWORD is not set,
-    no admin account is created and a clear warning is logged. If the admin
-    already exists, its password is left alone (only is_admin is ensured).
-    Returns the admin user dict, or None when no account was created."""
+    no admin account is created and a clear warning is logged. The env is
+    the source of truth: when the admin already exists, its password is
+    synced from ADMIN_PASSWORD (so a changed env password, or a DB restored
+    from a backup, still logs in) and is_admin is ensured. Returns the admin
+    user dict, or None when no account was created."""
     from .db import now_iso
 
     username = (os.environ.get("ADMIN_USERNAME") or "Admin").strip() or "Admin"
@@ -72,29 +74,32 @@ def seed_admin() -> dict | None:
         return None
     conn = connect()
     try:
-        # The admin is identified by its username. A regular user who
-        # registered through the register form must NEVER be promoted —
-        # the admin exists only via this seed.
+        # The admin is identified by its username (case-insensitive) or its
+        # email. A regular user who registered through the register form must
+        # NEVER be promoted — the admin exists only via this seed.
         row = conn.execute(
-            "SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+            "SELECT * FROM users WHERE lower(username) = ?", (username.lower(),)).fetchone()
+        if row is None:
+            row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         if row is not None:
             user = row_to_dict(row)
-            if user.get("is_admin"):
-                print(f"Admin account ready (username '{username}').")
-                return user
-            print(f"WARNING: username '{username}' is already taken by a non-admin user — "
-                  "the admin account was NOT created. Rename that user or change ADMIN_USERNAME.")
-            return None
-        # The admin email must not belong to a regular user either.
-        row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-        if row is not None:
-            user = row_to_dict(row)
-            if user.get("is_admin"):
-                print(f"Admin account ready (username '{user.get('username') or username}').")
-                return user
-            print("WARNING: the admin email is already registered to a non-admin user — "
-                  "the admin account was NOT created. Remove that user or change ADMIN_EMAIL.")
-            return None
+            if not user.get("is_admin"):
+                print(f"WARNING: username '{username}' / email '{email}' is already taken by a "
+                      "non-admin user — the admin account was NOT created. Rename that user or "
+                      "change ADMIN_USERNAME / ADMIN_EMAIL.")
+                return None
+            # The env is the source of truth: sync the password (so a changed
+            # ADMIN_PASSWORD, or a DB restored from a backup, still logs in),
+            # ensure is_admin, and normalise the username to the env value.
+            conn.execute(
+                "UPDATE users SET username = ?, email = ?, password_hash = ?, is_admin = 1 WHERE id = ?",
+                (username, email, hash_password(password), user["id"]),
+            )
+            conn.commit()
+            user = row_to_dict(conn.execute(
+                "SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone())
+            print(f"Admin account ready (username '{username}').")
+            return user
         cur = conn.execute(
             """INSERT INTO users (name, username, email, password_hash, plan, is_admin, created_at)
                VALUES (?, ?, ?, ?, 'free', 1, ?)""",

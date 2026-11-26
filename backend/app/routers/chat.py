@@ -30,7 +30,8 @@ from ..db import (add_message, connect, create_thread, delete_thread,
                   get_profile_row, get_roadmap, get_thread, get_thread_messages,
                   get_user_roadmap_slug, jloads, list_threads, log_activity,
                   now_iso, profile_is_complete, profile_to_dict,
-                  title_from_message, unique_thread_title, upsert_profile)
+                  rename_thread, title_from_message, unique_thread_title,
+                  upsert_profile)
 from ..llm import llm_available, llm_chat
 from ..services import build_today, compute_progress, generate_roadmap_for_user
 
@@ -246,13 +247,15 @@ _TOPIC_BLURBS = {
 
 # Words stripped when pulling the topic out of a question ("What is Python?"
 # -> "Python"; "How do I learn JavaScript fast?" -> "JavaScript").
+# "how", "you" and "your" are stripped too, so a small-talk message can
+# never become the mangled topic "How You".
 _TOPIC_STRIP = (
     "what is", "what are", "what's", "whats", "how do i", "how to", "how can i",
     "how do you", "tell me about", "tell me", "explain", "what does", "why is",
     "why should i learn", "should i learn", "can you explain", "please explain",
     "learn", "about", "the", "a", "an", "to", "for", "fast", "quickly", "easily",
     "best way", "best", "is", "are", "do", "i", "me", "my", "it", "in", "on",
-    "become", "becoming", "get", "start", "started",
+    "become", "becoming", "get", "start", "started", "how", "you", "your",
 )
 
 
@@ -275,6 +278,26 @@ def _extract_topic(msg):
     return topic.title()
 
 
+# Small talk — "how are you", "what's up", "how's it going". These are NOT
+# questions about a topic, so they must never reach _extract_topic (which
+# would mangle "how are you" into the topic "How You").
+SMALL_TALK = (
+    "how are you", "how are you doing", "how are u", "how r you", "how r u",
+    "how's it going", "hows it going", "how is it going", "how's life",
+    "hows life", "what's up", "whats up", "what is up", "how do you feel",
+    "how are things", "how's everything", "hows everything", "how you doing",
+    "how you doin", "are you ok", "are you okay", "how is your day",
+    "how was your day", "good to see you",
+)
+def _is_small_talk(low: str) -> bool:
+    """'How are you', 'what's up' and friends are small talk, not topic
+    questions — they must never reach _extract_topic (which would mangle
+    'how are you' into the topic 'How You'). Matches the whole message or
+    a message that opens with one of these phrases."""
+    t = (low or "").strip().strip("!.,? ")
+    return any(t == p or t.startswith(p + " ") for p in SMALL_TALK)
+
+
 def _canned_reply(profile, msg):
     """Fast local reply for common intents when no provider key is set
     (so the agent still answers instead of staying silent). Every intent
@@ -282,6 +305,16 @@ def _canned_reply(profile, msg):
     topic — never the same generic line for different questions."""
     low = (msg or "").strip().lower()
     goal = (profile or {}).get("goal")
+    # Small talk first: "how are you" is a greeting, not a topic question.
+    # Answer it naturally instead of pitching the roadmap or mangling it
+    # into a topic ("How You").
+    if _is_small_talk(low):
+        if goal:
+            return (f"I'm doing great, thanks for asking! How are you doing? "
+                    f"Whenever you're ready, I can help with your {goal} journey — "
+                    "your roadmap, tasks or progress.")
+        return ("I'm doing great, thanks for asking! How are you doing? "
+                "Tell me your goal and I'll build your profile and roadmap.")
     if _is_greeting(low):
         if goal:
             return f"Hi! Good to see you. Your goal is {goal} — want me to build your roadmap, or ask me anything."
@@ -735,5 +768,30 @@ def delete_chat_thread(thread_id: int, user: dict = Depends(get_current_user)):
             raise HTTPException(status_code=404, detail="Thread not found")
         delete_thread(conn, user["id"], thread_id)
         return {"ok": True}
+    finally:
+        conn.close()
+
+
+class ThreadRenameIn(BaseModel):
+    title: str
+
+
+@router.patch("/threads/{thread_id}")
+def rename_chat_thread(thread_id: int, body: ThreadRenameIn,
+                       user: dict = Depends(get_current_user)):
+    """Rename a chat thread (edit its name in 'Your chats'). The title is
+    made unique per user, like the auto-titles."""
+    conn = connect()
+    try:
+        thread = get_thread(conn, user["id"], thread_id)
+        if thread is None:
+            raise HTTPException(status_code=404, detail="Thread not found")
+        try:
+            updated = rename_thread(conn, user["id"], thread_id, body.title or "")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Thread not found")
+        return updated
     finally:
         conn.close()

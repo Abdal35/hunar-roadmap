@@ -5,7 +5,8 @@ from datetime import date, timedelta
 
 from .db import (get_profile_row, get_roadmap, get_user_roadmap_slug, jdumps, jloads,
                  log_activity, now_iso, profile_to_dict, today_str)
-from .groq import _weeks_from_duration, build_template_roadmap, resource_for_goal, slugify
+from .groq import (_weeks_from_duration, build_template_roadmap, distinct_day,
+                   resource_for_goal, slugify)
 from .llm import ProviderAuthError, generate_roadmap_via_llm, llm_available
 
 
@@ -86,37 +87,13 @@ def _months_from_weeks(weeks):
     return months
 
 
-def _complete_days_for_topic(topic, start_day, resource):
-    """7 complete days (learn + video + links + assignment) for a topic —
-    used when a customised roadmap needs extra weeks."""
-    patterns = [
-        ("Introduction to {t}", ["What {t} is and why it matters", "Key terms and overview"],
-         "Read the introduction and write a short summary in your own words."),
-        ("{t} — core concepts", ["Main ideas", "How the pieces fit together"],
-         "Practise the core concepts with a small exercise."),
-        ("{t} — hands-on practice", ["Worked examples", "Try it yourself"],
-         "Complete the practice exercises for today."),
-        ("Build with {t}", ["Apply what you learned", "Build a small example"],
-         "Build a small example using today's topic."),
-        ("{t} — common patterns", ["Patterns to recognise", "Mistakes to avoid"],
-         "Review the patterns and note the common mistakes."),
-        ("Mini project: {t}", ["Plan a small project", "Build it step by step"],
-         "Build a mini project on today's topic and save it."),
-        ("Review & recap: {t}", ["What you learned", "What is still unclear"],
-         "Write a short recap of the week and list questions to revisit."),
-    ]
-    days = []
-    for i, (title_tpl, learn, assignment) in enumerate(patterns):
-        days.append({
-            "day": start_day + i,
-            "title": title_tpl.format(t=topic),
-            "learn": [l.format(t=topic) for l in learn],
-            "video": copy.deepcopy(resource["video"]),
-            "links": copy.deepcopy(resource["links"]),
-            "assignment": assignment,
-            "detail": True,
-        })
-    return days
+def _complete_days_for_topic(goal, topic, week_no, start_day, resource):
+    """7 complete, DISTINCT days (learn + video + links + assignment) for a
+    topic — used when a customised roadmap needs extra weeks. Every day gets
+    its own specific heading, material, video and assignment via distinct_day,
+    so the added weeks are never the same 7 headings or the same video."""
+    return [distinct_day(goal, topic, week_no, start_day + i, resource)
+            for i in range(7)]
 
 
 def customize_roadmap_for_profile(base_data: dict, profile: dict) -> dict:
@@ -144,7 +121,8 @@ def customize_roadmap_for_profile(base_data: dict, profile: dict) -> dict:
         for i in range(len(weeks), target_weeks):
             topic = extra_topics[(i - len(weeks)) % len(extra_topics)]
             weeks.append({"week": i + 1, "title": topic,
-                          "days": _complete_days_for_topic(topic, i * 7 + 1, resource)})
+                          "days": _complete_days_for_topic(
+                              data.get("goal") or base_title, topic, i + 1, i * 7 + 1, resource)})
 
     # Re-number weeks and days so the roadmap stays sequential.
     day_no = 0

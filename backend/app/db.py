@@ -380,13 +380,16 @@ def title_from_message(text):
     return t[:60] if t else "New chat"
 
 
-def unique_thread_title(conn, user_id, base):
-    """Make a thread title unique for this user: 'X', 'X (2)', 'X (3)', ..."""
+def unique_thread_title(conn, user_id, base, exclude_id=None):
+    """Make a thread title unique for this user: 'X', 'X (2)', 'X (3)', ...
+    exclude_id skips one thread (so renaming a thread to its own current
+    title keeps the title instead of becoming 'Title (2)')."""
     base = (base or "New chat").strip() or "New chat"
     title = base
     n = 2
     while conn.execute(
-        "SELECT 1 FROM chat_threads WHERE user_id = ? AND title = ?", (user_id, title)
+        "SELECT 1 FROM chat_threads WHERE user_id = ? AND title = ? AND id != ?",
+        (user_id, title, exclude_id if exclude_id is not None else -1),
     ).fetchone():
         title = f"{base} ({n})"
         n += 1
@@ -405,6 +408,22 @@ def add_message(conn, thread_id, role, content, meta=None):
     d = row_to_dict(row)
     d["meta"] = jloads(d.get("meta"), {})
     return d
+
+
+def rename_thread(conn, user_id, thread_id, title):
+    """Rename a thread. The title is trimmed, capped at 60 chars and made
+    unique per user (a duplicate becomes 'Title (2)'). Only the title
+    changes — updated_at is left alone so renaming does not reorder history.
+    Returns the updated thread dict, or None when the thread is not the
+    user's."""
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("Title must not be empty")
+    title = unique_thread_title(conn, user_id, title[:60], exclude_id=thread_id)
+    conn.execute("UPDATE chat_threads SET title = ? WHERE id = ? AND user_id = ?",
+                 (title, thread_id, user_id))
+    conn.commit()
+    return get_thread(conn, user_id, thread_id)
 
 
 def delete_thread(conn, user_id, thread_id):

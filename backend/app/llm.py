@@ -17,7 +17,7 @@ import time
 import httpx
 
 from . import providers as prov
-from .groq import resource_for_goal, slugify
+from .groq import resource_for_goal, slugify, video_for_day
 
 CLAUDE_VERSION = "2023-06-01"
 
@@ -233,7 +233,9 @@ def _ensure_complete_days(months, goal):
     """Safety net: every day of an LLM roadmap must be COMPLETE — what to
     learn, a video (title + url), reading links and an assignment. Any field
     the model left out is filled from the goal's real resources, so a day is
-    never just a title. Mutates and returns the months."""
+    never just a title. The filler is DISTINCT per day (a rotating video,
+    topic-specific learn points and assignment), never the same resource
+    repeated for every day. Mutates and returns the months."""
     res = resource_for_goal(goal)
     for m in months or []:
         for w in m.get("weeks", []) or []:
@@ -242,7 +244,10 @@ def _ensure_complete_days(months, goal):
                 if not d.get("learn"):
                     d["learn"] = [f"{title} — key ideas", f"{title} — worked examples"]
                 if not d.get("video"):
-                    d["video"] = dict(res["video"])
+                    v = video_for_day(goal, d.get("day") or 1)
+                    v = dict(v)
+                    v["title"] = f"{title} — {v['source']} tutorial"
+                    d["video"] = v
                 if not d.get("links"):
                     d["links"] = [dict(x) for x in res["links"]]
                 if not d.get("assignment"):
@@ -269,6 +274,13 @@ async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 mon
         "\nRules: EVERY day of EVERY week must be complete — a title, 2-3 'learn' points "
         "(what to learn), a 'video' with a real title, source and URL, 2 'links' with real "
         "labels and URLs, and a concrete 'assignment'. Never leave a day with only a title. "
+        "DISTINCTNESS (very important): every week must have a DIFFERENT title, specific to "
+        "that week's topic, and every day must have a DIFFERENT, specific title — no two days "
+        "in the whole roadmap may share a title, and never repeat the same 7 headings every "
+        "week. Every day's material ('learn' points), video, links and assignment must be "
+        "specific to THAT day's topic, not generic. Every day's video must be different and "
+        "match that day's topic — use a different real video/channel per day, never the same "
+        "video URL for every day. "
         "Use real public URLs only where you are certain (developer.mozilla.org, "
         "w3schools.com, freecodecamp.org, youtube.com/@TraversyMedia, docs.python.org, "
         "react.dev, roadmap.sh); otherwise set url to null — never invent a URL. "

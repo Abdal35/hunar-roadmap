@@ -11,6 +11,11 @@ const ROADMAP_REQ=/(build|create|make|generate)\s+(my\s+|a\s+|the\s+)?roadmap|ro
 const isRoadmapRequest=(t)=>ROADMAP_REQ.test(t||'');
 const POPULAR=[{title:'Web Developer',meta:'2 months · 60 days · Beginner',tag:'Week 1 of 8 · 12%'},{title:'Python',meta:'3 months · 90 days · Beginner',tag:'Start fresh'},{title:'Data Analyst',meta:'8 weeks · 56 days · Intermediate',tag:'Start fresh'}];
 const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+// The thread the user was last chatting in, so returning to Home restores
+// THAT thread — not just the most recent one.
+const ACTIVE_THREAD_KEY='hunar_active_thread';
+// "26 Nov 2026 · Thu" — readable date and weekday for each chat.
+const formatThreadDate=(iso)=>{ try{ const d=new Date(iso); if(isNaN(d)) return ''; return d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' · '+d.toLocaleDateString('en-GB',{weekday:'short'}); }catch(e){ return '' } };
 
 export default function Home(){
   const user=getUser(); const name=(user?.name||SAMPLE_PROFILE.name||'there').split(' ')[0];
@@ -21,20 +26,35 @@ export default function Home(){
   const [threadId,setThreadId]=useState(null);
   const [profile,setProfile]=useState(null); const [progress,setProgress]=useState(SAMPLE_PROGRESS);
   const [error,setError]=useState(''); const bottomRef=useRef(null); const nav=useNavigate();
+  // "Your profile is ready" card: shown ONLY in the session where the
+  // profile was just completed (the turn that finishes it). It never
+  // reappears on later visits — the profile is edited on the Profile page.
+  const [showProfileCard,setShowProfileCard]=useState(false);
+  // History actions: delete (with confirmation) and rename (inline edit).
+  const [deletingId,setDeletingId]=useState(null);
+  const [renamingId,setRenamingId]=useState(null); const [renameValue,setRenameValue]=useState('');
 
   const openThread=async(id)=>{
     try{
       const t=await api.getChatThread(id);
       const list=(t.messages||[]).map(m=>({role:m.role,text:m.content,meta:m.meta||{}}));
-      setMsgs(list); setThreadId(t.id); setEngaging([]); setError('');
+      setMsgs(list); setThreadId(t.id); setEngaging([]); setError(''); setShowProfileCard(false);
+      try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(t.id)); }catch(e){}
       const rm=[...list].reverse().find(m=>m.role==='agent'&&m.meta&&m.meta.roadmap_ready);
       setRoadmapReady(rm?(rm.meta.roadmap_slug||'web-developer'):null);
-    }catch(e){ /* keep the current view when a thread cannot be loaded */ }
+      return true;
+    }catch(e){ /* keep the current view when a thread cannot be loaded */ return false; }
   };
   const refreshThreads=()=>api.listChatThreads().then(d=>setThreads((d.threads||[]).filter(t=>t.message_count>0))).catch(()=>{});
 
+  // On mount, restore the thread the user was last in (stored locally).
+  // If that thread is gone, fall back to the most recent thread with
+  // messages. Returning to Home therefore shows the SAME chat.
   useEffect(()=>{ api.getProfile().then(setProfile).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{});
-    api.listChatThreads().then(d=>{ const list=(d.threads||[]).filter(t=>t.message_count>0); setThreads(list); if(list.length>0) openThread(list[0].id); }).catch(()=>{}) },[]);
+    api.listChatThreads().then(async d=>{ const list=(d.threads||[]).filter(t=>t.message_count>0); setThreads(list); if(list.length===0) return;
+      let active=null; try{ active=parseInt(localStorage.getItem(ACTIVE_THREAD_KEY)||'',10)||null; }catch(e){}
+      if(active && list.some(t=>t.id===active)){ await openThread(active); return; }
+      await openThread(list[0].id); }).catch(()=>{}) },[]);
   useEffect(()=>{ if(generating){ const t=setInterval(()=>setRot(r=>(r+1)%ROTATING.length),2600); return ()=>clearInterval(t) } },[generating]);
   useEffect(()=>{ bottomRef.current?.scrollIntoView({behavior:'smooth'}) },[msgs,generating]);
   const chatting = msgs.length>0;
@@ -43,17 +63,24 @@ export default function Home(){
 
   const send=async(text)=>{
     const msg=(text||input).trim(); if(!msg||generating) return;
-    setInput(''); setError(''); setRoadmapReady(null);
+    setInput(''); setError(''); setRoadmapReady(null); setShowProfileCard(false);
+    const wasComplete=profileComplete;
     const next=[...msgs,{role:'user',text:msg}]; setMsgs(next);
     setGenerating(true); setBuildingRoadmap(isRoadmapRequest(msg));
     try{
       let tid=threadId;
-      if(!tid){ const t=await api.createChatThread(); tid=t.id; setThreadId(tid); }
+      if(!tid){ const t=await api.createChatThread(); tid=t.id; setThreadId(tid); try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(tid)); }catch(e){} }
       const d=await api.sendChatThreadMessage(tid,msg);
       const reply=d.reply||'Got it — let me build that for you.';
       setMsgs([...next,{role:'agent',text:reply,meta:{stage:d.stage,roadmap_ready:!!d.roadmap_ready,roadmap_slug:d.roadmap_slug||null}}]);
       if(d.engaging_questions?.length) setEngaging(d.engaging_questions);
       if(d.roadmap_ready){ setRoadmapReady(d.roadmap_slug||'web-developer'); }
+      // The profile card shows ONLY on the turn that completes the profile
+      // (stage becomes profile_ready and it was not complete before).
+      if(d.stage==='profile_ready' && !wasComplete){
+        setShowProfileCard(true);
+        api.getProfile().then(setProfile).catch(()=>{});
+      }
       refreshThreads();
     }catch(e){
       setError(e.network?'Could not reach the server. Your message was not sent — please try again when the backend is running.':(e.message||'Something went wrong.'));
@@ -62,9 +89,23 @@ export default function Home(){
   };
   // Start a new chat: a NEW thread on the backend. The previous thread is
   // never deleted or cleared — it stays in "Your chats".
-  const startNew=async()=>{ setHistoryOpen(false); setMsgs([]); setRoadmapReady(null); setEngaging([]); setError(''); setThreadId(null);
-    try{ const t=await api.createChatThread(); setThreadId(t.id); }catch(e){ /* send() creates one on demand */ } };
+  const startNew=async()=>{ setHistoryOpen(false); setMsgs([]); setRoadmapReady(null); setEngaging([]); setError(''); setThreadId(null); setShowProfileCard(false);
+    try{ localStorage.removeItem(ACTIVE_THREAD_KEY); }catch(e){}
+    try{ const t=await api.createChatThread(); setThreadId(t.id); try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(t.id)); }catch(e){} }catch(e){ /* send() creates one on demand */ } };
   const startRoadmap=(title)=>{ setMsgs([{role:'agent',text:`Great choice — ${title}! Tell me a little more: how many hours can you learn each day?`} ]); send(`I want to become a ${title.toLowerCase()}`) };
+
+  // Delete a chat (two taps: tap trash, then confirm). The active thread
+  // is cleared too when it is the one being deleted.
+  const deleteThread=async(id)=>{
+    try{ await api.deleteChatThread(id); setDeletingId(null); refreshThreads();
+      if(threadId===id){ setMsgs([]); setThreadId(null); setRoadmapReady(null); try{ localStorage.removeItem(ACTIVE_THREAD_KEY); }catch(e){} }
+    }catch(e){ setError('Could not delete that chat — please try again.'); }
+  };
+  // Rename a chat: save the new name, then refresh the list.
+  const saveRename=async(id)=>{
+    const title=renameValue.trim(); if(!title){ setRenamingId(null); return; }
+    try{ await api.renameChatThread(id,title); setRenamingId(null); refreshThreads(); }catch(e){ setError('Could not rename that chat — please try again.'); }
+  };
 
   // Expose "+ New" to the Shell top bar via a custom event bridge
   useEffect(()=>{ const h=()=>setHistoryOpen(true); window.addEventListener('hunar:newchat',h); return ()=>window.removeEventListener('hunar:newchat',h) },[]);
@@ -114,7 +155,7 @@ export default function Home(){
       <div className="flex-1 py-4 space-y-3 overflow-y-auto">
         {msgs.map((m,i)=><div key={i} className={"flex "+(m.role==='user'?'justify-end':'justify-start')}>
           <div className={"max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-relaxed "+(m.role==='user'?'bg-[#7C3AED] text-white rounded-br-md':'bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-bl-md shadow-sm')}>{m.text}</div></div>)}
-        {profileComplete && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm">
+        {showProfileCard && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm">
           <p className="text-sm font-bold">Your profile is ready</p>
           <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1">Goal: {goalLine}</p>
           <div className="flex flex-wrap gap-2 mt-3">
@@ -146,7 +187,31 @@ export default function Home(){
         <div className="flex items-center justify-between mb-4"><h2 className="text-lg font-extrabold">Your chats</h2><button onClick={()=>setHistoryOpen(false)} className="text-[#5B6472]">{I.x({})}</button></div>
         <button onClick={startNew} className="w-full bg-[#7C3AED] text-white font-bold py-3 rounded-full mb-4">Start a new chat</button>
         {threads.length===0 ? <p className="text-sm text-[#5B6472] dark:text-slate-400">No past chats yet. Your chats will appear here.</p> :
-          threads.map(t=><button key={t.id} onClick={()=>{ setHistoryOpen(false); openThread(t.id); }} className="w-full text-left border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3.5 py-3 mb-2 hover:border-[#7C3AED]"><p className="text-sm font-semibold truncate">{t.title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{new Date(t.updated_at).toLocaleDateString()}</p></button>)}
+          threads.map(t=><div key={t.id} className="border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3.5 py-3 mb-2 hover:border-[#7C3AED]">
+            {renamingId===t.id ? (
+              <div className="flex items-center gap-2">
+                <input value={renameValue} onChange={e=>setRenameValue(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter') saveRename(t.id); if(e.key==='Escape') setRenamingId(null); }} autoFocus maxLength={60} className="flex-1 min-w-0 bg-white dark:bg-[#151522] border border-[#7C3AED] rounded-lg px-2.5 py-1.5 text-sm font-semibold outline-none"/>
+                <button aria-label="Save name" onClick={()=>saveRename(t.id)} className="text-[#7C3AED] dark:text-[#8B5CF6] p-1">{I.check({width:18,height:18})}</button>
+                <button aria-label="Cancel rename" onClick={()=>setRenamingId(null)} className="text-[#5B6472] p-1">{I.x({width:18,height:18})}</button>
+              </div>
+            ) : (
+              <div className="flex items-start gap-2">
+                <button onClick={()=>{ setHistoryOpen(false); openThread(t.id); }} className="flex-1 min-w-0 text-left">
+                  <p className="text-sm font-semibold truncate">{t.title}</p>
+                  <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{formatThreadDate(t.updated_at)}</p>
+                </button>
+                <button aria-label="Rename chat" title="Rename" onClick={()=>{ setRenamingId(t.id); setRenameValue(t.title); }} className="text-[#5B6472] hover:text-[#7C3AED] p-1 shrink-0">{I.edit({width:16,height:16})}</button>
+                {deletingId===t.id ? (
+                  <span className="flex items-center gap-1 shrink-0">
+                    <button onClick={()=>deleteThread(t.id)} className="text-xs font-bold text-white bg-red-600 px-2.5 py-1.5 rounded-full">Delete</button>
+                    <button onClick={()=>setDeletingId(null)} className="text-xs font-bold text-[#5B6472] px-2 py-1.5">Cancel</button>
+                  </span>
+                ) : (
+                  <button aria-label="Delete chat" title="Delete" onClick={()=>setDeletingId(t.id)} className="text-[#5B6472] hover:text-red-600 p-1 shrink-0">{I.trash({width:16,height:16})}</button>
+                )}
+              </div>
+            )}
+          </div>)}
       </div>
     </>}
   </div>

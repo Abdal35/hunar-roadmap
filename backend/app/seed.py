@@ -11,30 +11,25 @@ full day content on startup.
 import copy
 
 from .db import connect, jdumps, now_iso
-from .groq import resource_for_goal
+from .groq import distinct_day, resource_for_goal, video_for_day
 
-DAY_PATTERNS = [
-    ("Introduction to {t}", "Read the introduction and write a short summary in your own words."),
-    ("{t} — core concepts", "Practise the core concepts with a small exercise."),
-    ("{t} — hands-on practice", "Complete the practice exercises for today."),
-    ("Build with {t}", "Build a small example using today's topic."),
-    ("{t} — common patterns", "Review the patterns and note the common mistakes."),
-    ("Mini project: {t}", "Build a mini project on today's topic and save it."),
-    ("Review & recap: {t}", "Write a short recap of the week and list questions to revisit."),
-]
-
-
-def _week_days(topic, week_no, start_day, resource, detailed_days=None):
-    """Every day is complete: learn + video + links + assignment (detail true).
-    detailed_days: optional dict {day_offset(0-6): full day dict} overriding;
-    any video/links it leaves out are filled from the roadmap's resource."""
+def _week_days(goal, topic, week_no, start_day, resource, detailed_days=None):
+    """Every day is complete AND distinct: a unique topic-specific heading,
+    learn points, a video matching that day's topic, reading links and an
+    assignment — never the same 7 headings or the same video repeated every
+    week. detailed_days: optional dict {day_offset(0-6): full day dict}
+    overriding; any video/links it leaves out are filled with a distinct
+    rotating video and the roadmap's links."""
     days = []
     for i in range(7):
         if detailed_days and i in detailed_days:
             d = copy.deepcopy(detailed_days[i])
             d["day"] = start_day + i
             if not d.get("video"):
-                d["video"] = copy.deepcopy(resource["video"])
+                v = video_for_day(goal, start_day + i)
+                v = dict(v)
+                v["title"] = f"{d.get('title', topic)} — {v['source']} tutorial"
+                d["video"] = v
             if not d.get("links"):
                 d["links"] = copy.deepcopy(resource["links"])
             if not d.get("learn"):
@@ -44,16 +39,7 @@ def _week_days(topic, week_no, start_day, resource, detailed_days=None):
             d["detail"] = True
             days.append(d)
             continue
-        title_tpl, assignment = DAY_PATTERNS[i]
-        days.append({
-            "day": start_day + i,
-            "title": title_tpl.format(t=topic),
-            "learn": [f"{topic} — key ideas", f"{topic} — worked examples"],
-            "video": copy.deepcopy(resource["video"]),
-            "links": copy.deepcopy(resource["links"]),
-            "assignment": assignment,
-            "detail": True,
-        })
+        days.append(distinct_day(goal, topic, week_no, start_day + i, resource))
     return days
 
 
@@ -62,7 +48,7 @@ def build_roadmap(slug, title, goal, level, duration, week_titles, detailed_week
     months = []
     day = 0
     for wi, wt in enumerate(week_titles):
-        days = _week_days(wt, wi + 1, day + 1, resource,
+        days = _week_days(goal, wt, wi + 1, day + 1, resource,
                           detailed_days=detailed_week1 if wi == 0 else None)
         day += 7
         mi = wi // 4
@@ -93,8 +79,8 @@ WEB_DEV_WEEK1 = {
         "learn": ["Headings, paragraphs, links & images",
                   "Lists — ordered & unordered",
                   "Semantic tags — header, nav, main, footer"],
-        "video": {"title": "HTML Crash Course", "source": "Traversy Media",
-                  "duration": "~1 hr", "url": "https://www.youtube.com/@TraversyMedia"},
+        "video": {"title": "HTML Full Course", "source": "freeCodeCamp.org",
+                  "duration": "~4 hrs", "url": "https://www.youtube.com/@freecodecamp"},
         "links": [{"label": "MDN — HTML elements reference",
                    "url": "https://developer.mozilla.org/en-US/docs/Web/HTML"},
                   {"label": "W3Schools — HTML Tutorial",
@@ -104,8 +90,8 @@ WEB_DEV_WEEK1 = {
     2: {"day": 3, "title": "Forms & inputs",
         "learn": ["Form tags — form, input, label", "Input types — text, email, password",
                   "Buttons and submitting a form"],
-        "video": {"title": "HTML Crash Course", "source": "Traversy Media",
-                  "duration": "~1 hr", "url": "https://www.youtube.com/@TraversyMedia"},
+        "video": {"title": "HTML Tutorial for Beginners", "source": "The Net Ninja",
+                  "duration": "~2 hrs", "url": "https://www.youtube.com/@NetNinja"},
         "links": [{"label": "MDN — HTML forms",
                    "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Element/form"},
                   {"label": "W3Schools — HTML Forms",
