@@ -15,9 +15,9 @@ export default function Login() {
   };
   return <AuthLayout title="Welcome" titleGrad="Back" formTitle="Log in" formSub="Enter your details to continue." switchText="Don't have an account?" switchLink="/register" switchLabel="Sign up">
     <form onSubmit={submit}>
-      <label className={labelCls}>Username</label>
+      <label className={labelCls}>Email or username</label>
       <Field icon={I.user({ width: 18, height: 18 })}>
-        <input value={username} onChange={e => setUsername(e.target.value)} required placeholder="Enter your username" className={fieldInputCls} />
+        <input value={username} onChange={e => setUsername(e.target.value)} required placeholder="Enter your email or username" className={fieldInputCls} />
       </Field>
       <label className={labelCls}>Password</label>
       <PasswordField value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" required />
