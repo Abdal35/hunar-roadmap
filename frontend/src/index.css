@@ -1,0 +1,9 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+html,body,#root{height:100%}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#EDE9FE;color:#1E1B4B}
+.dark body{background:#0A0A14;color:#F1F5F9}
+.font-serif-display{font-family:Georgia,"Times New Roman",serif}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#C4B5FD;border-radius:99px}.dark ::-webkit-scrollbar-thumb{background:#3b3b5e}
+input,textarea,select{outline:none}
+input:focus,textarea:focus,select:focus{border-color:#7C3AED!important;box-shadow:0 0 0 3px rgba(124,58,237,.15)}

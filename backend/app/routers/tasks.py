@@ -1,0 +1,97 @@
+"""Tasks router: today, mark done, submit."""
+import os
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel
+
+from ..auth import get_current_user
+from ..db import (connect, jdumps, jloads, log_activity, now_iso, today_str)
+from ..services import build_today
+
+router = APIRouter(prefix="/api/tasks", tags=["tasks"])
+
+UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "uploads")
+
+
+@router.get("/today")
+def today(user: dict = Depends(get_current_user)):
+    conn = connect()
+    try:
+        return build_today(conn, user["id"])
+    finally:
+        conn.close()
+
+
+@router.post("/{day}/done")
+def mark_done(day: int, user: dict = Depends(get_current_user)):
+    conn = connect()
+    try:
+        t = build_today(conn, user["id"])
+        kinds = [x["kind"] for x in t["tasks"]]
+        for kind in kinds:
+            conn.execute(
+                """INSERT INTO tasks (user_id, day, kind, title, done) VALUES (?, ?, ?, ?, 1)
+                   ON CONFLICT(user_id, day, kind) DO UPDATE SET done=1""",
+                (user["id"], day, kind, kind),
+            )
+        today = today_str()
+        row = conn.execute("SELECT days_done, minutes FROM progress WHERE user_id = ? AND date = ?",
+                           (user["id"], today)).fetchone()
+        days_done = jloads(row["days_done"], []) if row else []
+        minutes = row["minutes"] if row else 0
+        if day not in days_done:
+            days_done.append(day)
+            minutes += 30
+        conn.execute(
+            """INSERT INTO progress (user_id, date, minutes, days_done) VALUES (?, ?, ?, ?)
+               ON CONFLICT(user_id, date) DO UPDATE SET minutes=excluded.minutes,
+               days_done=excluded.days_done""",
+            (user["id"], today, minutes, jdumps(days_done)),
+        )
+        log_activity(conn, user["id"], "task_done", f"Day {day} tasks marked done")
+        conn.commit()
+        return {"ok": True, "done": True}
+    finally:
+        conn.close()
+
+
+@router.post("/{day}/submit")
+async def submit(day: int, request: Request, user: dict = Depends(get_current_user),
+                 file: UploadFile | None = File(None)):
+    link = text = None
+    filename = None
+    ctype = request.headers.get("content-type", "")
+    if "application/json" in ctype:
+        body = await request.json()
+        link, text = body.get("link"), body.get("text")
+    else:
+        form = await request.form()
+        link = form.get("link")
+        text = form.get("text")
+    if file is not None and file.filename:
+        filename = file.filename
+        os.makedirs(UPLOAD_DIR, exist_ok=True)
+        safe = "".join(c for c in filename if c.isalnum() or c in ("-", "_", "."))
+        path = os.path.join(UPLOAD_DIR, f"{user['id']}_{day}_{safe}")
+        with open(path, "wb") as f:
+            f.write(await file.read())
+    conn = connect()
+    try:
+        cur = conn.execute(
+            "INSERT INTO submissions (user_id, day, link, text, filename, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (user["id"], day, link, text, filename, now_iso()),
+        )
+        sub_id = cur.lastrowid
+        conn.execute(
+            """INSERT INTO tasks (user_id, day, kind, title, done, submitted_at, submission_link, submission_text)
+               VALUES (?, ?, 'assignment', 'assignment', 1, ?, ?, ?)
+               ON CONFLICT(user_id, day, kind) DO UPDATE SET done=1, submitted_at=excluded.submitted_at,
+               submission_link=excluded.submission_link, submission_text=excluded.submission_text""",
+            (user["id"], day, now_iso(), link, text),
+        )
+        log_activity(conn, user["id"], "task_submitted", f"Assignment submitted for day {day}")
+        conn.commit()
+        return {"ok": True, "submission": {"id": sub_id, "day": day, "link": link,
+                                            "text": text, "filename": filename}}
+    finally:
+        conn.close()

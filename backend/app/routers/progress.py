@@ -1,0 +1,37 @@
+"""Progress + reminders router."""
+from fastapi import APIRouter, Depends
+
+from ..auth import get_current_user
+from ..db import connect
+from ..services import build_today, compute_progress
+
+router = APIRouter(tags=["progress"])
+
+
+@router.get("/api/progress")
+def progress(user: dict = Depends(get_current_user)):
+    conn = connect()
+    try:
+        return compute_progress(conn, user["id"])
+    finally:
+        conn.close()
+
+
+@router.get("/api/reminders")
+def reminders(user: dict = Depends(get_current_user)):
+    conn = connect()
+    try:
+        t = build_today(conn, user["id"])
+        pending = [x for x in t["tasks"] if not x["done"]]
+        if not pending:
+            return []
+        assignment = next((x for x in t["tasks"] if x["kind"] == "assignment"), pending[0])
+        return [{
+            "id": f"reminder-{t['day']}",
+            "title": f"Reminder · {len(pending)} task{'s' if len(pending) > 1 else ''} pending",
+            "detail": assignment["title"],
+            "day": t["day"],
+            "action": "tasks",
+        }]
+    finally:
+        conn.close()

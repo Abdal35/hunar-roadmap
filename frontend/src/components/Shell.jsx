@@ -1,0 +1,67 @@
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import I from './icons';
+import ReminderPopup from './ReminderPopup';
+
+// SAMPLE contact details — the user will provide real ones later.
+export const CS = { email:'support@hunar.app', phone:'+92 300 1234567', telegram:'@hunar_support' };
+
+const NAV=[
+  {to:'/',label:'Home',icon:I.home,end:true},
+  {to:'/roadmap',label:'Roadmap',icon:I.roadmap},
+  {to:'/tasks',label:'Tasks & Report',icon:I.tasks},
+  {to:'/profile',label:'Profile',icon:I.profile},
+];
+function CSBlock(){
+  const [open,setOpen]=useState(false);
+  return <div className="w-full">
+    <button onClick={()=>setOpen(!open)} className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-semibold text-[#1E1B4B] dark:text-slate-100 rounded-xl hover:bg-white/60 dark:hover:bg-white/10">
+      <span>Customer Service</span><span className={"transition-transform "+(open?'rotate-180':'')}>{I.chevronDown({width:16,height:16})}</span></button>
+    {open && <div className="px-3 pb-2 space-y-2 text-sm text-[#5B6472] dark:text-slate-400">
+      <div className="flex items-center gap-2">{I.mail({width:15,height:15})}<span>Email<br/><b className="text-[#1E1B4B] dark:text-slate-200">{CS.email}</b></span></div>
+      <div className="flex items-center gap-2">{I.phone({width:15,height:15})}<span>WhatsApp<br/><b className="text-[#1E1B4B] dark:text-slate-200">{CS.phone}</b></span></div>
+      <div className="flex items-center gap-2"><span className="font-bold">TG</span><span>Telegram<br/><b className="text-[#1E1B4B] dark:text-slate-200">{CS.telegram}</b></span></div>
+    </div>}
+  </div>
+}
+export default function Shell({showNew, onNew}){
+  const [drawer,setDrawer]=useState(false);
+  const loc=useLocation();
+  useEffect(()=>setDrawer(false),[loc.pathname]);
+  const isChat = loc.pathname==='/';
+  return <div className="flex h-screen overflow-hidden bg-[#EDE9FE] dark:bg-[#0A0A14] text-[#1E1B4B] dark:text-slate-100">
+    {/* Desktop rail */}
+    <aside className="hidden md:flex w-[66px] shrink-0 flex-col items-center py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-r border-[#DDD6FE] dark:border-[#262640]">
+      <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-[38px] h-[38px] object-contain mb-[18px]"/>
+      {NAV.map(n=><NavLink key={n.to} to={n.to} end={n.end} title={n.label}
+        className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] shadow-sm':'text-[#5B6472] dark:text-slate-400 hover:bg-white/50')}>{n.icon({})}</NavLink>)}
+      <div className="flex-1"/>
+      <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
+    </aside>
+    <div className="flex-1 min-w-0 flex flex-col">
+      {/* Mobile top bar */}
+      <header className="md:hidden flex items-center justify-center relative px-4 py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-b border-[#DDD6FE] dark:border-[#262640] shrink-0">
+        <button aria-label="Menu" onClick={()=>setDrawer(true)} className="absolute left-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.menu({})}</button>
+        <span className="flex items-center gap-2 font-extrabold text-[17px]"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 object-contain"/>Hunar</span>
+        {isChat && <button onClick={onNew} className="absolute right-3 flex items-center gap-1 bg-[#7C3AED] text-white text-xs font-bold px-2.5 py-1.5 rounded-full shadow">{I.plus({width:13,height:13})} New</button>}
+      </header>
+      <main className="flex-1 min-h-0 overflow-y-auto pb-[78px] md:pb-0"><Outlet/></main>
+      {/* Mobile bottom bar */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 h-16 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-t border-[#DDD6FE] dark:border-[#262640] flex items-center justify-around z-20">
+        {[...NAV,{to:'/settings',label:'Settings',icon:I.settings}].map(n=>(
+          <NavLink key={n.to} to={n.to} end={n.end} className={({isActive})=>"w-[52px] h-[52px] rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#5B6472] dark:text-slate-400')}>{n.icon({width:22,height:22})}</NavLink>))}
+      </nav>
+    </div>
+    {/* Mobile drawer — Customer Service only, closes on outside click */}
+    {drawer && <>
+      <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={()=>setDrawer(false)}/>
+      <div className="fixed left-0 top-0 bottom-0 w-[280px] bg-white dark:bg-[#151522] z-40 p-4 md:hidden shadow-2xl">
+        <div className="flex items-center justify-between mb-3"><span className="flex items-center gap-2 font-extrabold"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-8 h-8 object-contain"/>Hunar</span><button onClick={()=>setDrawer(false)} className="text-[#5B6472]">{I.x({})}</button></div>
+        <CSBlock/>
+        <p className="text-xs text-[#5B6472] dark:text-slate-500 mt-6 px-3">Home is Chat — everything is managed from chat, except Settings.</p>
+      </div>
+    </>}
+    <ReminderPopup/>
+  </div>
+}
+export { CSBlock };

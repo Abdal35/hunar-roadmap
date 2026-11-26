@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import api, { getUser } from '../api';
+import { SAMPLE_PROFILE, SAMPLE_PROGRESS } from '../data';
+import I from '../components/icons';
+
+const ROTATING=['Building your day-by-day plan…','Picking the best videos for you…','Lining up your first week…','Checking the links still work…','Almost there — your roadmap is taking shape…'];
+const POPULAR=[{title:'Web Developer',meta:'2 months · 60 days · Beginner',tag:'Week 1 of 8 · 12%'},{title:'Python',meta:'3 months · 90 days · Beginner',tag:'Start fresh'},{title:'Data Analyst',meta:'8 weeks · 56 days · Intermediate',tag:'Start fresh'}];
+const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+function loadHistory(){ try{ return JSON.parse(localStorage.getItem('hunar-chats')||'[]') }catch{ return [] } }
+function saveHistory(h){ localStorage.setItem('hunar-chats',JSON.stringify(h.slice(0,20))) }
+
+export default function Home(){
+  const user=getUser(); const name=(user?.name||SAMPLE_PROFILE.name||'there').split(' ')[0];
+  const [msgs,setMsgs]=useState([]); const [input,setInput]=useState('');
+  const [generating,setGenerating]=useState(false); const [rot,setRot]=useState(0);
+  const [engaging,setEngaging]=useState([]); const [roadmapReady,setRoadmapReady]=useState(null);
+  const [historyOpen,setHistoryOpen]=useState(false); const [history,setHistory]=useState(loadHistory);
+  const [profile,setProfile]=useState(null); const [progress,setProgress]=useState(SAMPLE_PROGRESS);
+  const [error,setError]=useState(''); const bottomRef=useRef(null); const nav=useNavigate();
+
+  useEffect(()=>{ api.getProfile().then(setProfile).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{}) },[]);
+  useEffect(()=>{ if(generating){ const t=setInterval(()=>setRot(r=>(r+1)%ROTATING.length),2600); return ()=>clearInterval(t) } },[generating]);
+  useEffect(()=>{ bottomRef.current?.scrollIntoView({behavior:'smooth'}) },[msgs,generating]);
+  const chatting = msgs.length>0;
+  const goalLine = profile?.goal ? `${profile.goal} · ${profile.level||'Beginner'} · ${profile.duration||'2 months'}` : 'Web Developer · Beginner · 2 months';
+
+  const send=async(text)=>{
+    const msg=(text||input).trim(); if(!msg||generating) return;
+    setInput(''); setError(''); setRoadmapReady(null);
+    const next=[...msgs,{role:'user',text:msg}]; setMsgs(next);
+    setGenerating(true);
+    try{
+      const d=await api.chat(msg);
+      const reply=d.reply||'Got it — let me build that for you.';
+      setMsgs([...next,{role:'agent',text:reply}]);
+      if(d.engaging_questions?.length) setEngaging(d.engaging_questions);
+      if(d.roadmap_ready){ setRoadmapReady(d.roadmap_slug||'web-developer');
+        const h=[{id:Date.now(),title:msg.slice(0,60),created:new Date().toLocaleDateString()},...loadHistory()]; saveHistory(h); setHistory(h); }
+    }catch(e){
+      setError(e.network?'Could not reach the server. Your message was not sent — please try again when the backend is running.':(e.message||'Something went wrong.'));
+      setMsgs([...next,{role:'agent',text:'Sorry — I could not reach the server right now. Please try again in a moment.'}]);
+    }finally{ setGenerating(false) }
+  };
+  const startNew=()=>{ setMsgs([]); setRoadmapReady(null); setEngaging([]); setHistoryOpen(false) };
+  const startRoadmap=(title)=>{ setMsgs([{role:'agent',text:`Great choice — ${title}! Tell me a little more: how many hours can you learn each day?`} ]); send(`I want to become a ${title.toLowerCase()}`) };
+
+  // Expose "+ New" to the Shell top bar via a custom event bridge
+  useEffect(()=>{ const h=()=>setHistoryOpen(true); window.addEventListener('hunar:newchat',h); return ()=>window.removeEventListener('hunar:newchat',h) },[]);
+
+  return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 flex flex-col min-h-full">
+    {!chatting ? <>
+      <div className="text-center pt-7 md:pt-[30px] pb-1">
+        <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-3.5"/>
+        <div className="w-16 h-1 rounded-full mx-auto mb-2.5" style={{background:'linear-gradient(90deg,#7C3AED,#A78BFA)'}}/>
+        <h1 className="text-[26px] md:text-[30px] font-extrabold tracking-tight">WELCOME BACK, <span className="text-[#7C3AED] dark:text-[#8B5CF6]">{name.toUpperCase()}</span></h1>
+        <p className="text-[#5B6472] dark:text-slate-400 text-[15px] mt-1.5">What is your goal today?</p>
+        <p className="text-[#5B6472] dark:text-slate-400 text-sm mt-1">Tell me your goal. I will build your personal roadmap — day by day.</p>
+      </div>
+      {/* Stats — desktop only */}
+      <div className="hidden md:grid grid-cols-4 gap-3 mt-5">
+        {[['2 days','Streak'],['7 / 10','Tasks done'],['3 hours','Learning time'],['12%','Roadmap done']].map(([v,l])=>(
+          <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 text-center shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6]">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
+      </div>
+      <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-5 mb-2.5">POPULAR ROADMAPS — START IN ONE TAP</p>
+      <div className="grid md:grid-cols-3 gap-3">
+        {POPULAR.map(p=><button key={p.title} onClick={()=>startRoadmap(p.title)} className="text-left bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm hover:border-[#7C3AED] transition">
+          <span className="w-[42px] h-[42px] rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center mb-2.5">{I.roadmap({})}</span>
+          <h3 className="font-bold text-[15px]">{p.title}</h3><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-1 leading-relaxed">{p.meta}</p>
+          <span className="inline-block mt-2.5 text-xs font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1">{p.tag}</span></button>)}
+      </div>
+      <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#7C3AED] rounded-2xl p-4 flex items-center gap-4 mt-4 shadow-sm">
+        <div className="flex-1 min-w-0"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">CONTINUE LEARNING</p>
+          <h3 className="font-bold text-[15px] mt-1">Today · Day 1 of 60 — HTML Basics</h3>
+          <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-0.5">{progress.today_done} of {progress.today_total} tasks done today · Watch, read and submit your assignment</p>
+          <div className="h-[7px] rounded-full bg-[#DDD6FE] dark:bg-white/10 mt-2 overflow-hidden"><i className="block h-full bg-[#7C3AED] rounded-full" style={{width:'66%'}}/></div></div>
+        <Link to="/roadmap" className="bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2.5 rounded-full whitespace-nowrap shadow">Continue</Link>
+      </div>
+      <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-5 mb-2.5">THIS WEEK</p>
+      <div className="flex gap-2">{WEEK.map((d,i)=><div key={d} className={"flex-1 rounded-xl py-2.5 text-center text-[11.5px] border "+(i===0?'bg-[#7C3AED] border-[#7C3AED] text-[#DDD6FE] font-semibold':i===1?'border-2 border-[#7C3AED] bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] font-bold':'bg-white dark:bg-[#151522] border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-400')}><span>{d}</span><b className={"block text-sm mt-0.5 "+(i===0?'text-white':i===1?'text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#1E1B4B] dark:text-slate-100')}>{i+1}{i===0?' ✓':''}</b></div>)}</div>
+      <div className="flex gap-2 flex-wrap justify-center pt-4 pb-3">
+        {['Show my full roadmap','What is Day 2?','Mark Day 1 done'].map(s=><button key={s} onClick={()=>send(s)} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-3.5 py-2 text-[13px] text-[#5B6472] dark:text-slate-300 shadow-sm">{s}</button>)}
+      </div>
+    </> : <>
+      {/* Chatting state */}
+      <div className="mt-3 md:mt-4 mx-1 md:mx-0 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-4 py-3.5 shadow-sm flex items-center gap-3">
+        <img src="/assets/hunar-logo-symbol.png" alt="" className="w-10 h-10 object-contain shrink-0"/>
+        <div className="flex-1 min-w-0"><h1 className="text-[20px] md:text-[22px] font-extrabold leading-tight">Roadmap Agent</h1>
+          <p className="text-[13px] text-[#5B6472] dark:text-slate-400"><span className="text-green-500">●</span> Online — replies instantly <span className="hidden sm:inline">· Goal: {goalLine}</span></p>
+          <p className="sm:hidden text-xs text-[#5B6472] dark:text-slate-400">Goal: {goalLine}</p></div>
+        <button onClick={startNew} className="hidden md:block bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold px-4 py-2.5 rounded-full">+ New chat</button>
+      </div>
+      <div className="flex-1 py-4 space-y-3 overflow-y-auto">
+        {msgs.map((m,i)=><div key={i} className={"flex "+(m.role==='user'?'justify-end':'justify-start')}>
+          <div className={"max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-relaxed "+(m.role==='user'?'bg-[#7C3AED] text-white rounded-br-md':'bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-bl-md shadow-sm')}>{m.text}</div></div>)}
+        {msgs.length===1 && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm">
+          <p className="text-sm font-bold">Your profile is ready</p>
+          <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1">Goal: {goalLine}</p>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <Link to="/profile/complete" className="flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] px-3 py-2 rounded-full">{I.edit({width:14,height:14})} Edit my profile</Link>
+            <label className="flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] px-3 py-2 rounded-full cursor-pointer">{I.upload({width:14,height:14})} Upload my CV<input type="file" accept=".pdf" className="hidden" onChange={e=>{ if(e.target.files?.[0]) send('I uploaded my CV: '+e.target.files[0].name) }}/></label>
+          </div></div>}
+        {generating && <div className="flex justify-start"><div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl rounded-bl-md px-4 py-3 shadow-sm">
+          <p className="text-[15px]"><span className="inline-block animate-pulse text-[#7C3AED]">●</span> {ROTATING[rot]}</p>
+          {engaging.length>0 && <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1.5">{engaging[rot % engaging.length]}</p>}
+        </div></div>}
+        {roadmapReady && <div className="bg-[#EDE9FE] dark:bg-[#2E1065] border border-[#C4B5FD] dark:border-[#5B21B6] rounded-2xl p-4">
+          <p className="font-bold text-[15px]">Your roadmap has been generated — see it on the Roadmap page.</p>
+          <Link to="/roadmap" className="inline-block mt-2 bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Open my roadmap →</Link></div>}
+        {error && <p className="text-red-600 text-sm font-semibold">{error}</p>}
+        <div ref={bottomRef}/>
+      </div>
+    </>}
+    {/* Input pinned at bottom */}
+    <form onSubmit={e=>{e.preventDefault(); send()}} className="sticky bottom-0 pt-2 pb-4 md:pb-5 flex gap-2.5 bg-[#EDE9FE] dark:bg-[#0A0A14]">
+      <input value={input} onChange={e=>setInput(e.target.value)} placeholder="Tell me your goal..." className="flex-1 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-5 py-3.5 text-[15px] shadow-sm"/>
+      <button disabled={generating} aria-label="Send" className="w-12 h-12 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0 shadow disabled:opacity-60">{I.send({width:20,height:20})}</button>
+    </form>
+    {/* History: desktop right slide-in / mobile bottom sheet */}
+    {historyOpen && <>
+      <div className="fixed inset-0 bg-black/40 z-40" onClick={()=>setHistoryOpen(false)}/>
+      <div className="fixed z-50 bg-white dark:bg-[#151522] shadow-2xl max-md:inset-x-0 max-md:bottom-0 max-md:rounded-t-3xl max-md:max-h-[70vh] md:right-0 md:top-0 md:bottom-0 md:w-[340px] p-5 overflow-y-auto">
+        <div className="flex items-center justify-between mb-4"><h2 className="text-lg font-extrabold">Your chats</h2><button onClick={()=>setHistoryOpen(false)} className="text-[#5B6472]">{I.x({})}</button></div>
+        <button onClick={startNew} className="w-full bg-[#7C3AED] text-white font-bold py-3 rounded-full mb-4">Start a new chat</button>
+        {history.length===0 ? <p className="text-sm text-[#5B6472] dark:text-slate-400">No past chats yet. Your chats will appear here.</p> :
+          history.map(h=><button key={h.id} onClick={()=>{ setHistoryOpen(false); setMsgs([{role:'user',text:h.title}]) }} className="w-full text-left border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3.5 py-3 mb-2 hover:border-[#7C3AED]"><p className="text-sm font-semibold truncate">{h.title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{h.created}</p></button>)}
+      </div>
+    </>}
+  </div>
+}

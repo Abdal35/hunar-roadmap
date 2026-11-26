@@ -1,0 +1,52 @@
+// API client — base /api via Vite proxy to http://localhost:8000.
+// All calls send Authorization: Bearer <token>. 401 -> redirect to /login.
+export function getToken(){ return localStorage.getItem('hunar_token') }
+export function getUser(){ try{ return JSON.parse(localStorage.getItem('hunar_user')||'null') }catch{ return null } }
+export function saveAuth(token,user){ localStorage.setItem('hunar_token',token); if(user) localStorage.setItem('hunar_user',JSON.stringify(user)) }
+export function clearAuth(){ localStorage.removeItem('hunar_token'); localStorage.removeItem('hunar_user') }
+export function isAdmin(){ const u=getUser(); return !!(u && (u.is_admin===true || u.is_staff===true || u.role==='admin')) }
+
+async function req(path, opts={}){
+  const headers={ ...(opts.headers||{}) };
+  if(!(opts.body instanceof FormData)) headers['Content-Type']='application/json';
+  const t=getToken(); if(t) headers['Authorization']='Bearer '+t;
+  let res;
+  try{ res=await fetch('/api'+path,{...opts,headers}) }catch(e){ const err=new Error('Network error — backend not reachable'); err.network=true; throw err }
+  if(res.status===401){ clearAuth(); if(!location.pathname.startsWith('/login') && !location.pathname.startsWith('/admin/login')) location.href='/login'; const e=new Error('Unauthorized'); e.status=401; throw e }
+  let data=null; try{ data=await res.json() }catch{ data=null }
+  if(!res.ok){ const e=new Error((data&&(data.detail||data.error||data.message))||('Request failed '+res.status)); e.status=res.status; e.data=data; throw e }
+  return data;
+}
+const j=(b)=>({method:'POST',body:JSON.stringify(b)});
+export const api={
+  register:(name,email,password)=>req('/auth/register',{...j({name,email,password})}),
+  login:(email,password)=>req('/auth/login',{...j({email,password})}),
+  me:()=>req('/auth/me'),
+  getProfile:()=>req('/profile'),
+  saveProfile:(fields)=>req('/profile',{...j(fields)}),
+  chat:(message)=>req('/chat',{...j({message})}),
+  listRoadmaps:()=>req('/roadmaps'),
+  getRoadmapBySlug:(slug)=>req('/roadmaps/'+encodeURIComponent(slug)),
+  generateRoadmap:(goal)=>req('/roadmap/generate',{...j({goal})}),
+  getRoadmap:()=>req('/roadmap'),
+  getTasksToday:()=>req('/tasks/today'),
+  markDone:(day)=>req('/tasks/'+day+'/done',{method:'POST'}),
+  submitTask:(day,payload)=> payload instanceof FormData ? req('/tasks/'+day+'/submit',{method:'POST',body:payload}) : req('/tasks/'+day+'/submit',{...j(payload)}),
+  getProgress:()=>req('/progress'),
+  getReminders:()=>req('/reminders'),
+  // ---- Admin ----
+  adminStats:()=>req('/admin/stats'),
+  adminUsers:()=>req('/admin/users'),
+  adminUser:(id)=>req('/admin/users/'+id),
+  adminPatchUser:(id,patch)=>req('/admin/users/'+id,{method:'PATCH',body:JSON.stringify(patch)}),
+  adminRoadmaps:()=>req('/admin/roadmaps'),
+  adminRoadmap:(slug)=>req('/admin/roadmaps/'+encodeURIComponent(slug)),
+  adminCreateRoadmap:(roadmap)=>req('/admin/roadmaps',{...j(roadmap)}),
+  adminUpdateRoadmap:(slug,payload)=>req('/admin/roadmaps/'+encodeURIComponent(slug),{method:'PUT',body:JSON.stringify(payload)}),
+  adminDeleteRoadmap:(slug)=>req('/admin/roadmaps/'+encodeURIComponent(slug),{method:'DELETE'}),
+  adminProviders:()=>req('/admin/providers'),
+  adminTestProvider:()=>req('/admin/providers/test',{method:'POST'}),
+  adminReports:(date)=>req('/admin/reports?date='+encodeURIComponent(date)),
+  adminActivity:()=>req('/admin/activity'),
+};
+export default api;

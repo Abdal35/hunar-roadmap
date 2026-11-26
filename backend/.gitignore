@@ -1,0 +1,5 @@
+hunar.db
+__pycache__/
+.env
+uploads/
+*.pyc

@@ -1,0 +1,12 @@
+# Root .gitignore — hunar-roadmap
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+*.db
+.env
+dist/
+build/
+uploads/
+screenshots/
+.DS_Store
