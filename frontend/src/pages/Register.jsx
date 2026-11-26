@@ -1,38 +1,38 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import api, { saveAuth } from '../api';
-export default function Register(){
-  const nav=useNavigate(); const [name,setName]=useState(''); const [email,setEmail]=useState(''); const [password,setPassword]=useState('');
-  const [err,setErr]=useState(''); const [busy,setBusy]=useState(false);
-  const submit=async(e)=>{ e.preventDefault(); setErr(''); setBusy(true);
-    try{ const d=await api.register(name,email,password); saveAuth(d.token,d.user); nav('/profile/complete') }
-    catch(e2){ setErr(e2.network?'Backend is not running yet — check your connection and try again.':(e2.message||'Registration failed')) }
-    finally{ setBusy(false) } };
-  return <div className="relative min-h-screen md:min-h-[100dvh] overflow-hidden">
-    <img src="/assets/hunar-login-fullbleed.webp" alt="" className="absolute inset-0 w-full h-full object-cover"/>
-    <div className="absolute inset-0" style={{background:'linear-gradient(100deg, rgba(26,16,60,.78) 0%, rgba(76,29,149,.5) 45%, rgba(30,27,75,.55) 100%)'}}/>
-    <div className="relative z-10 min-h-screen md:min-h-[100dvh] flex flex-col md:flex-row items-center justify-center gap-6 md:gap-12 px-4 md:px-16 py-4 md:py-10">
-      <div className="text-white text-center md:text-left md:flex-1 md:max-w-[600px] md:self-start md:mt-8">
-        <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 md:w-16 md:h-16 object-contain mx-auto md:mx-0"/>
-        <h1 className="font-serif-display text-[48px] md:text-[88px] font-bold leading-[1.02] tracking-tight mt-2" style={{textShadow:'0 2px 20px rgba(0,0,0,.35)'}}>Join Hunar</h1>
-        <div className="h-1 rounded-full mt-3 md:mt-5 mx-auto md:mx-0 max-w-[420px]" style={{background:'linear-gradient(90deg,#FBBF24,#8B5CF6)'}}/>
-        <p className="text-[15px] md:text-xl font-bold tracking-[2px] md:tracking-[2.5px] mt-2.5 md:mt-4" style={{textShadow:'0 1px 12px rgba(0,0,0,.6)'}}>Learn. Grow. Succeed.</p>
-      </div>
-      <div className="w-full md:w-[470px] shrink-0 rounded-3xl border border-white/50 p-5 md:p-[34px] text-[#1E1B4B] shadow-2xl" style={{background:'linear-gradient(160deg, rgba(237,233,254,.55), rgba(221,214,254,.5))',backdropFilter:'blur(16px)'}}>
-        <h2 className="text-[24px] md:text-[28px] font-extrabold">Create your account</h2>
-        <p className="text-[#4B5563] text-[15px] mt-1.5">Start your personal roadmap — day by day.</p>
-        <form onSubmit={submit}>
-          <label className="block text-sm font-bold mt-4 mb-1.5">Your name</label>
-          <input value={name} onChange={e=>setName(e.target.value)} required placeholder="Muhammad" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 text-[15px]"/>
-          <label className="block text-sm font-bold mt-4 mb-1.5">Email address</label>
-          <input value={email} onChange={e=>setEmail(e.target.value)} type="email" required placeholder="you@example.com" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 text-[15px]"/>
-          <label className="block text-sm font-bold mt-4 mb-1.5">Password</label>
-          <input value={password} onChange={e=>setPassword(e.target.value)} type="password" required minLength={8} placeholder="Enter 8 characters or more" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 text-[15px]"/>
-          {err && <p className="text-red-600 text-sm font-semibold mt-3">{err}</p>}
-          <button disabled={busy} className="w-full mt-5 py-3.5 rounded-full text-white font-bold text-base shadow-lg disabled:opacity-60" style={{background:'linear-gradient(135deg,#A78BFA,#7C3AED)'}}>{busy?'Creating…':'Create account'}</button>
-        </form>
-        <p className="text-sm text-[#4B5563] mt-4 text-center">Already have an account? <Link to="/login" className="text-[#7C3AED] font-bold">Log in</Link></p>
-      </div>
-    </div>
-  </div>
+import AuthLayout, { Divider, Field, GoogleButton, PasswordField, fieldInputCls, labelCls, submitBtnCls } from '../components/AuthLayout';
+import I from '../components/icons';
+
+export default function Register() {
+  const nav = useNavigate(); const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [confirm, setConfirm] = useState('');
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault(); setErr('');
+    if (password !== confirm) { setErr('Passwords do not match.'); return; }
+    setBusy(true);
+    try { const d = await api.register(name, email, password); saveAuth(d.token, d.user); nav('/profile/complete') }
+    catch (e2) { setErr(e2.network ? 'Backend is not running yet — check your connection and try again.' : (e2.message || 'Registration failed')) }
+    finally { setBusy(false) }
+  };
+  return <AuthLayout title="Join" titleGrad="Hunar" formTitle="Create your account" formSub="It takes less than a minute — and it's free." switchText="Already have an account?" switchLink="/login" switchLabel="Log in">
+    <form onSubmit={submit}>
+      <label className={labelCls}>Your name</label>
+      <Field icon={I.user({ width: 18, height: 18 })}>
+        <input value={name} onChange={e => setName(e.target.value)} required placeholder="Muhammad" className={fieldInputCls} />
+      </Field>
+      <label className={labelCls}>Email address</label>
+      <Field icon={I.mail({ width: 18, height: 18 })}>
+        <input value={email} onChange={e => setEmail(e.target.value)} type="email" required placeholder="you@example.com" className={fieldInputCls} />
+      </Field>
+      <label className={labelCls}>Password</label>
+      <PasswordField value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter 8 characters or more" required />
+      <label className={labelCls}>Confirm password</label>
+      <PasswordField value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Repeat your password" required />
+      {err && <p className="text-red-600 text-sm font-semibold mt-3">{err}</p>}
+      <button disabled={busy} className={submitBtnCls} style={{ background: 'linear-gradient(135deg,#A78BFA,#7C3AED)' }}>{busy ? 'Creating…' : 'Create account'}</button>
+    </form>
+    <Divider />
+    <GoogleButton label="Sign up with Google" onClick={() => setErr('Google sign-in is not available yet.')} />
+  </AuthLayout>;
 }

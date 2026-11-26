@@ -14,13 +14,24 @@ const NAV=[
 ];
 function CSBlock(){
   const [open,setOpen]=useState(false);
+  const sub=(bg,icon,label,value)=>(<div className="flex items-center gap-3 pl-3.5 pr-2.5 py-[9px] rounded-xl">
+    <span className={"w-9 h-9 rounded-[10px] text-white flex items-center justify-center shrink-0 "+bg}>{icon}</span>
+    <span className="flex-1 min-w-0">
+      <span className="block text-[13.5px] font-bold text-[#1E1B4B] dark:text-slate-100">{label}</span>
+      <span className="block text-xs text-[#5B6472] dark:text-slate-400 mt-px truncate">{value}</span>
+    </span>
+    <span className="text-[#94A3B8] shrink-0">{I.chevronRight({width:16,height:16})}</span>
+  </div>);
   return <div className="w-full">
-    <button onClick={()=>setOpen(!open)} className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-semibold text-[#1E1B4B] dark:text-slate-100 rounded-xl hover:bg-white/60 dark:hover:bg-white/10">
-      <span>Customer Service</span><span className={"transition-transform "+(open?'rotate-180':'')}>{I.chevronDown({width:16,height:16})}</span></button>
-    {open && <div className="px-3 pb-2 space-y-2 text-sm text-[#5B6472] dark:text-slate-400">
-      <div className="flex items-center gap-2">{I.mail({width:15,height:15})}<span>Email<br/><b className="text-[#1E1B4B] dark:text-slate-200">{CS.email}</b></span></div>
-      <div className="flex items-center gap-2">{I.phone({width:15,height:15})}<span>WhatsApp<br/><b className="text-[#1E1B4B] dark:text-slate-200">{CS.phone}</b></span></div>
-      <div className="flex items-center gap-2"><span className="font-bold">TG</span><span>Telegram<br/><b className="text-[#1E1B4B] dark:text-slate-200">{CS.telegram}</b></span></div>
+    <button onClick={()=>setOpen(!open)} className="w-full flex items-center gap-3 px-2.5 py-[11px] rounded-xl hover:bg-[#EDE9FE]/60 dark:hover:bg-white/10">
+      <span className="w-10 h-10 rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.headset({width:20,height:20})}</span>
+      <span className="flex-1 text-left text-[15.5px] font-semibold text-[#1E1B4B] dark:text-slate-100">Customer Service</span>
+      <span className={"transition-transform text-[#94A3B8] shrink-0 "+(open?'rotate-90':'')}>{I.chevronRight({width:18,height:18})}</span>
+    </button>
+    {open && <div>
+      {sub('bg-[#7C3AED]', I.mail({width:18,height:18}), 'Email', CS.email)}
+      {sub('bg-[#25D366]', I.messageCircle({width:18,height:18}), 'WhatsApp', CS.phone)}
+      {sub('bg-[#229ED9]', I.sendPlane({width:18,height:18}), 'Telegram', CS.telegram)}
     </div>}
   </div>
 }
@@ -55,10 +66,14 @@ export default function Shell({showNew, onNew}){
     {/* Mobile drawer — Customer Service only, closes on outside click */}
     {drawer && <>
       <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={()=>setDrawer(false)}/>
-      <div className="fixed left-0 top-0 bottom-0 w-[280px] bg-white dark:bg-[#151522] z-40 p-4 md:hidden shadow-2xl">
-        <div className="flex items-center justify-between mb-3"><span className="flex items-center gap-2 font-extrabold"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-8 h-8 object-contain"/>Hunar</span><button onClick={()=>setDrawer(false)} className="text-[#5B6472]">{I.x({})}</button></div>
+      <div className="fixed left-0 top-0 bottom-0 w-[272px] bg-white dark:bg-[#151522] z-40 p-3 md:hidden shadow-2xl rounded-r-[20px]">
+        <div className="flex items-center gap-2.5 px-1.5 pt-0.5 pb-3.5">
+          <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-10 h-10 object-contain"/>
+          <span className="flex-1 text-[19px] font-extrabold text-[#1E1B4B] dark:text-slate-100">Hunar</span>
+          <button aria-label="Close menu" onClick={()=>setDrawer(false)} className="w-8 h-8 flex items-center justify-center text-[#5B6472] dark:text-slate-400">{I.x({width:18,height:18})}</button>
+        </div>
+        <div className="h-px bg-[#EDE9FE] dark:bg-[#262640] mx-1.5 mb-2.5"/>
         <CSBlock/>
-        <p className="text-xs text-[#5B6472] dark:text-slate-500 mt-6 px-3">Home is Chat — everything is managed from chat, except Settings.</p>
       </div>
     </>}
     <ReminderPopup/>

@@ -5,6 +5,10 @@ import { SAMPLE_PROFILE, SAMPLE_PROGRESS } from '../data';
 import I from '../components/icons';
 
 const ROTATING=['Building your day-by-day plan…','Picking the best videos for you…','Lining up your first week…','Checking the links still work…','Almost there — your roadmap is taking shape…'];
+// Same explicit phrases as the backend router: only these start a roadmap.
+// Anything else gets a plain "typing" indicator while it waits.
+const ROADMAP_REQ=/(build|create|make|generate)\s+(my\s+|a\s+|the\s+)?roadmap|roadmap\s+banao|banao\s+roadmap|new roadmap|another roadmap/i;
+const isRoadmapRequest=(t)=>ROADMAP_REQ.test(t||'');
 const POPULAR=[{title:'Web Developer',meta:'2 months · 60 days · Beginner',tag:'Week 1 of 8 · 12%'},{title:'Python',meta:'3 months · 90 days · Beginner',tag:'Start fresh'},{title:'Data Analyst',meta:'8 weeks · 56 days · Intermediate',tag:'Start fresh'}];
 const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 
@@ -14,7 +18,7 @@ function saveHistory(h){ localStorage.setItem('hunar-chats',JSON.stringify(h.sli
 export default function Home(){
   const user=getUser(); const name=(user?.name||SAMPLE_PROFILE.name||'there').split(' ')[0];
   const [msgs,setMsgs]=useState([]); const [input,setInput]=useState('');
-  const [generating,setGenerating]=useState(false); const [rot,setRot]=useState(0);
+  const [generating,setGenerating]=useState(false); const [buildingRoadmap,setBuildingRoadmap]=useState(false); const [rot,setRot]=useState(0);
   const [engaging,setEngaging]=useState([]); const [roadmapReady,setRoadmapReady]=useState(null);
   const [historyOpen,setHistoryOpen]=useState(false); const [history,setHistory]=useState(loadHistory);
   const [profile,setProfile]=useState(null); const [progress,setProgress]=useState(SAMPLE_PROGRESS);
@@ -30,7 +34,7 @@ export default function Home(){
     const msg=(text||input).trim(); if(!msg||generating) return;
     setInput(''); setError(''); setRoadmapReady(null);
     const next=[...msgs,{role:'user',text:msg}]; setMsgs(next);
-    setGenerating(true);
+    setGenerating(true); setBuildingRoadmap(isRoadmapRequest(msg));
     try{
       const d=await api.chat(msg);
       const reply=d.reply||'Got it — let me build that for you.';
@@ -41,7 +45,7 @@ export default function Home(){
     }catch(e){
       setError(e.network?'Could not reach the server. Your message was not sent — please try again when the backend is running.':(e.message||'Something went wrong.'));
       setMsgs([...next,{role:'agent',text:'Sorry — I could not reach the server right now. Please try again in a moment.'}]);
-    }finally{ setGenerating(false) }
+    }finally{ setGenerating(false); setBuildingRoadmap(false) }
   };
   const startNew=()=>{ setMsgs([]); setRoadmapReady(null); setEngaging([]); setHistoryOpen(false) };
   const startRoadmap=(title)=>{ setMsgs([{role:'agent',text:`Great choice — ${title}! Tell me a little more: how many hours can you learn each day?`} ]); send(`I want to become a ${title.toLowerCase()}`) };
@@ -102,8 +106,10 @@ export default function Home(){
             <label className="flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] px-3 py-2 rounded-full cursor-pointer">{I.upload({width:14,height:14})} Upload my CV<input type="file" accept=".pdf" className="hidden" onChange={e=>{ if(e.target.files?.[0]) send('I uploaded my CV: '+e.target.files[0].name) }}/></label>
           </div></div>}
         {generating && <div className="flex justify-start"><div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl rounded-bl-md px-4 py-3 shadow-sm">
-          <p className="text-[15px]"><span className="inline-block animate-pulse text-[#7C3AED]">●</span> {ROTATING[rot]}</p>
-          {engaging.length>0 && <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1.5">{engaging[rot % engaging.length]}</p>}
+          {buildingRoadmap ? <>
+            <p className="text-[15px]"><span className="inline-block animate-pulse text-[#7C3AED]">●</span> {ROTATING[rot]}</p>
+            {engaging.length>0 && <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1.5">{engaging[rot % engaging.length]}</p>}
+          </> : <p className="text-[15px]"><span className="inline-block animate-pulse text-[#7C3AED]">●</span> Hunar is typing…</p>}
         </div></div>}
         {roadmapReady && <div className="bg-[#EDE9FE] dark:bg-[#2E1065] border border-[#C4B5FD] dark:border-[#5B21B6] rounded-2xl p-4">
           <p className="font-bold text-[15px]">Your roadmap has been generated — see it on the Roadmap page.</p>
