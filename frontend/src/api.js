@@ -40,6 +40,7 @@ export const api={
   getRoadmap:()=>req('/roadmap'),
   getTasksToday:()=>req('/tasks/today'),
   markDone:(day)=>req('/tasks/'+day+'/done',{method:'POST'}),
+  toggleTask:(day,kind)=>req('/tasks/'+day+'/toggle',{...j({kind})}),
   submitTask:(day,payload)=> payload instanceof FormData ? req('/tasks/'+day+'/submit',{method:'POST',body:payload}) : req('/tasks/'+day+'/submit',{...j(payload)}),
   getSubmissions:()=>req('/tasks/submissions'),
   getProgress:()=>req('/progress'),

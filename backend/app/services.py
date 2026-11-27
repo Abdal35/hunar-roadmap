@@ -176,11 +176,13 @@ def save_roadmap_row(conn, data: dict, is_library: int, created_by: str):
 
 
 def attach_roadmap(conn, user_id: int, slug: str):
+    # A new roadmap always starts on Day 1 — no day is ever pre-completed.
+    # (It used to start on Day 2, so Day 1 looked finished by itself.)
     conn.execute(
         """INSERT INTO user_roadmaps (user_id, roadmap_slug, current_day, started_at)
-           VALUES (?, ?, 2, ?)
+           VALUES (?, ?, 1, ?)
            ON CONFLICT(user_id) DO UPDATE SET roadmap_slug=excluded.roadmap_slug,
-           current_day=2, started_at=excluded.started_at""",
+           current_day=1, started_at=excluded.started_at""",
         (user_id, slug, now_iso()),
     )
     conn.execute("UPDATE roadmaps SET times_used = times_used + 1 WHERE slug = ?", (slug,))
@@ -256,18 +258,17 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str):
 
 # ---- today tasks -----------------------------------------------------------
 
-DEFAULT_DAY2 = {
-    "day": 2, "title": "HTML tags & elements",
-    "learn": ["Headings, paragraphs, links & images",
-              "Lists — ordered & unordered",
-              "Semantic tags — header, nav, main, footer"],
+DEFAULT_DAY1 = {
+    "day": 1, "title": "What is HTML?",
+    "learn": ["What HTML is and what it does", "How web pages are structured",
+              "Your first HTML file"],
     "video": {"title": "HTML Crash Course", "source": "Traversy Media",
               "duration": "~1 hr", "url": "https://www.youtube.com/@TraversyMedia"},
     "links": [{"label": "MDN — HTML elements reference",
                "url": "https://developer.mozilla.org/en-US/docs/Web/HTML"},
               {"label": "W3Schools — HTML Tutorial",
                "url": "https://www.w3schools.com/html/"}],
-    "assignment": "Build a simple page with a heading, a paragraph, an image and a link.",
+    "assignment": "Create your first HTML file with a heading and a paragraph.",
     "detail": True,
 }
 
@@ -285,7 +286,7 @@ def get_current_day(conn, user_id: int):
     row = get_user_roadmap_slug(conn, user_id)
     if row:
         return row["roadmap_slug"], row["current_day"]
-    return None, 2
+    return None, 1
 
 
 def task_done_map(conn, user_id: int, day_no: int):
@@ -300,8 +301,8 @@ def build_today(conn, user_id: int):
     roadmap = get_roadmap(conn, slug) if slug else None
     entry = find_day_entry(roadmap, day_no) if roadmap else None
     if entry is None:
-        entry = DEFAULT_DAY2
-        day_no = 2
+        entry = DEFAULT_DAY1
+        day_no = 1
     done_map = task_done_map(conn, user_id, day_no)
     video = entry.get("video") or {}
     links = entry.get("links") or []
@@ -384,4 +385,7 @@ def compute_progress(conn, user_id: int):
         "current_day": current_day,
         "total_days": total_days,
         "days_done_count": len(done_days),
+        # The actual done days, so the Roadmap page can show real progress
+        # instead of a locally guessed list (Day 1 used to be pre-checked).
+        "days_done": sorted(done_days),
     }

@@ -61,9 +61,9 @@ export default function CompleteProfile(){
     <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">GETTING STARTED · STEP 1 OF 2</p>
     <h1 className="text-[26px] font-extrabold mt-1">Complete your profile</h1>
     <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">Fill in everything your roadmap needs — or let Hunar ask you in chat.</p>
-    <div className="grid grid-cols-2 gap-3 mt-4">
-      <button onClick={()=>setMode('myself')} className={"rounded-2xl p-4 text-left border-2 font-bold "+(mode==='myself'?'border-[#7C3AED] bg-white dark:bg-[#151522]':'border-[#DDD6FE] dark:border-[#262640] bg-white/60 dark:bg-[#151522]/60')}>Fill it myself</button>
-      <Link to="/" className="rounded-2xl p-4 text-left border-2 border-[#DDD6FE] dark:border-[#262640] bg-white/60 dark:bg-[#151522]/60 font-bold hover:border-[#7C3AED]">Let Hunar ask me in chat →</Link>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+      <button onClick={()=>setMode('myself')} className={"rounded-2xl p-4 text-left border-2 font-bold flex items-center "+(mode==='myself'?'border-[#7C3AED] bg-white dark:bg-[#151522]':'border-[#DDD6FE] dark:border-[#262640] bg-white/60 dark:bg-[#151522]/60')}>Fill it myself</button>
+      <Link to="/" className="rounded-2xl p-4 text-left border-2 border-[#DDD6FE] dark:border-[#262640] bg-white/60 dark:bg-[#151522]/60 font-bold hover:border-[#7C3AED] flex items-center">Let Hunar ask me in chat →</Link>
     </div>
     <form onSubmit={submit} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 mt-4 shadow-sm">
       <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">YOUR DETAILS</p>

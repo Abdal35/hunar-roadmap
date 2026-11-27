@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api, { getToken, getUser } from '../api';
-import { SAMPLE_PROGRESS } from '../data';
 import I from '../components/icons';
 
 const ROTATING=['Building your day-by-day plan…','Picking the best videos for you…','Lining up your first week…','Checking the links still work…','Almost there — your roadmap is taking shape…'];
@@ -9,7 +8,7 @@ const ROTATING=['Building your day-by-day plan…','Picking the best videos for 
 // Anything else gets a plain "typing" indicator while it waits.
 const ROADMAP_REQ=/(build|create|make|generate)\s+(my\s+|a\s+|the\s+)?roadmap|roadmap\s+banao|banao\s+roadmap|new roadmap|another roadmap/i;
 const isRoadmapRequest=(t)=>ROADMAP_REQ.test(t||'');
-const POPULAR=[{title:'Web Developer',meta:'2 months · 60 days · Beginner',tag:'Week 1 of 8 · 12%'},{title:'Python',meta:'3 months · 90 days · Beginner',tag:'Start fresh'},{title:'Data Analyst',meta:'8 weeks · 56 days · Intermediate',tag:'Start fresh'}];
+const POPULAR=[{title:'Web Developer',meta:'2 months · 60 days · Beginner',tag:'Start fresh'},{title:'Python',meta:'3 months · 90 days · Beginner',tag:'Start fresh'},{title:'Data Analyst',meta:'8 weeks · 56 days · Intermediate',tag:'Start fresh'}];
 const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 // The thread the user was last chatting in, so returning to Home restores
 // THAT thread — not just the most recent one.
@@ -29,7 +28,8 @@ export default function Home(){
   const [threadId,setThreadId]=useState(null);
   // Login/register prompt shown when a guest tries to use a feature.
   const [showAuthPrompt,setShowAuthPrompt]=useState(false);
-  const [profile,setProfile]=useState(null); const [progress,setProgress]=useState(SAMPLE_PROGRESS);
+  const [profile,setProfile]=useState(null); const [progress,setProgress]=useState(null);
+  const [roadmap,setRoadmap]=useState(null); const [todayTask,setTodayTask]=useState(null);
   const [error,setError]=useState(''); const bottomRef=useRef(null); const nav=useNavigate();
   // "Your profile is ready" card: shown ONLY in the session where the
   // profile was just completed (the turn that finishes it). It never
@@ -56,7 +56,7 @@ export default function Home(){
   // If that thread is gone, fall back to the most recent thread with
   // messages. Returning to Home therefore shows the SAME chat.
   // A guest makes NO API calls here — the welcome page is public.
-  useEffect(()=>{ if(isGuest) return; api.getProfile().then(setProfile).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{});
+  useEffect(()=>{ if(isGuest) return; api.getProfile().then(setProfile).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{}); api.getRoadmap().then(d=>setRoadmap(d.roadmap||null)).catch(()=>{}); api.getTasksToday().then(setTodayTask).catch(()=>{});
     api.listChatThreads().then(async d=>{ const list=(d.threads||[]).filter(t=>t.message_count>0); setThreads(list); if(list.length===0) return;
       let active=null; try{ active=parseInt(localStorage.getItem(ACTIVE_THREAD_KEY)||'',10)||null; }catch(e){}
       if(active && list.some(t=>t.id===active)){ await openThread(active); return; }
@@ -64,8 +64,16 @@ export default function Home(){
   useEffect(()=>{ if(generating){ const t=setInterval(()=>setRot(r=>(r+1)%ROTATING.length),2600); return ()=>clearInterval(t) } },[generating]);
   useEffect(()=>{ bottomRef.current?.scrollIntoView({behavior:'smooth'}) },[msgs,generating]);
   const chatting = msgs.length>0;
-  const goalLine = profile?.goal ? `${profile.goal} · ${profile.level||'Beginner'} · ${profile.duration||'2 months'}` : 'Web Developer · Beginner · 2 months';
+  const goalLine = profile?.goal ? `${profile.goal} · ${profile.level||'Beginner'} · ${profile.duration||'2 months'}` : 'No goal set yet';
   const profileComplete = !!(profile && profile.goal && profile.level && profile.time_per_day && profile.duration);
+  // Real progress values only — nothing is shown until the API answers.
+  const fmtMinutes=(m)=>{ m=Math.round(m||0); if(m<=0) return '0m'; const h=Math.floor(m/60); const r=m%60; return h? (r? `${h}h ${r}m` : `${h}h`) : `${r}m` };
+  const todayIdx=(new Date().getDay()+6)%7; // Monday-first index of today
+  const weekDays=progress?.week_days||[];
+  const curDay=progress?.current_day||todayTask?.day||1;
+  const totalDays=progress?.total_days||roadmap?.total_days||0;
+  const todayDone=progress?.today_done||0; const todayTotal=progress?.today_total||0;
+  const todayPct=todayTotal? Math.round(todayDone/todayTotal*100) : 0;
 
   const send=async(text)=>{
     // A guest cannot chat: show the login/register prompt instead. No API
@@ -105,8 +113,9 @@ export default function Home(){
     try{ const t=await api.createChatThread(); setThreadId(t.id); try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(t.id)); }catch(e){} }catch(e){ /* send() creates one on demand */ } };
   const startRoadmap=(title)=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setMsgs([{role:'agent',text:`Great choice — ${title}! Tell me a little more: how many hours can you learn each day?`} ]); send(`I want to become a ${title.toLowerCase()}`) };
 
-  // Delete a chat (two taps: tap trash, then confirm). The active thread
-  // is cleared too when it is the one being deleted.
+  // History + New Chat on the heading: both open from the header card,
+  // side by side, on desktop and mobile. A guest gets the login prompt.
+  const openHistory=()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setHistoryOpen(true); };
   const deleteThread=async(id)=>{
     try{ await api.deleteChatThread(id); setDeletingId(null); refreshThreads();
       if(threadId===id){ setMsgs([]); setThreadId(null); setRoadmapReady(null); try{ localStorage.removeItem(ACTIVE_THREAD_KEY); }catch(e){} }
@@ -132,9 +141,9 @@ export default function Home(){
         <p className="text-[#5B6472] dark:text-slate-400 text-sm mt-1">Tell me your goal. I will build your personal roadmap — day by day.</p>
         {isGuest && <p className="text-sm mt-2.5"><button onClick={()=>nav('/login')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">Log in</button><span className="text-[#5B6472] dark:text-slate-400"> or </span><button onClick={()=>nav('/register')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">sign up — it's free</button><span className="text-[#5B6472] dark:text-slate-400"> to start chatting.</span></p>}
       </div>
-      {/* Stats — desktop only, logged-in users only (personal progress) */}
-      {!isGuest && <div className="hidden md:grid grid-cols-4 gap-3 mt-5">
-        {[['2 days','Streak'],['7 / 10','Tasks done'],['3 hours','Learning time'],['12%','Roadmap done']].map(([v,l])=>(
+      {/* Stats — desktop only, logged-in users only (real progress) */}
+      {!isGuest && progress && <div className="hidden md:grid grid-cols-4 gap-3 mt-5">
+        {[[`${progress.streak||0} days`,'Streak'],[`${todayDone} / ${todayTotal}`,'Tasks done'],[fmtMinutes(progress.time_this_week_minutes),'Learning time'],[`${progress.percent||0}%`,'Roadmap done']].map(([v,l])=>(
           <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 text-center shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6]">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
       </div>}
       <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-5 mb-2.5">POPULAR ROADMAPS — START IN ONE TAP</p>
@@ -144,30 +153,38 @@ export default function Home(){
           <h3 className="font-bold text-[15px]">{p.title}</h3><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-1 leading-relaxed">{p.meta}</p>
           <span className="inline-block mt-2.5 text-xs font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1">{p.tag}</span></button>)}
       </div>
-      {/* Continue Learning — logged-in users only (personal progress) */}
-      {!isGuest && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#7C3AED] rounded-2xl p-4 flex items-center gap-4 mt-4 shadow-sm">
+      {/* Continue Learning — logged-in users only (real progress) */}
+      {!isGuest && progress && roadmap && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#7C3AED] rounded-2xl p-4 flex items-center gap-4 mt-4 shadow-sm">
         <div className="flex-1 min-w-0"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">CONTINUE LEARNING</p>
-          <h3 className="font-bold text-[15px] mt-1">Today · Day 1 of 60 — HTML Basics</h3>
-          <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-0.5">{progress.today_done} of {progress.today_total} tasks done today · Watch, read and submit your assignment</p>
-          <div className="h-[7px] rounded-full bg-[#DDD6FE] dark:bg-white/10 mt-2 overflow-hidden"><i className="block h-full bg-[#7C3AED] rounded-full" style={{width:'66%'}}/></div></div>
+          <h3 className="font-bold text-[15px] mt-1">Today · Day {curDay}{totalDays?` of ${totalDays}`:''}{todayTask?.day_title?` — ${todayTask.day_title}`:''}</h3>
+          <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-0.5">{todayDone} of {todayTotal} tasks done today · Watch, read and submit your assignment</p>
+          <div className="h-[7px] rounded-full bg-[#DDD6FE] dark:bg-white/10 mt-2 overflow-hidden"><i className="block h-full bg-[#7C3AED] rounded-full" style={{width:todayPct+'%'}}/></div></div>
         <Link to="/roadmap" className="bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2.5 rounded-full whitespace-nowrap shadow">Continue</Link>
       </div>}
-      {/* This Week — logged-in users only (personal progress) */}
-      {!isGuest && <>
+      {/* This Week — logged-in users only (real progress) */}
+      {!isGuest && weekDays.length>0 && <>
       <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-5 mb-2.5">THIS WEEK</p>
-      <div className="flex gap-2">{WEEK.map((d,i)=><div key={d} className={"flex-1 rounded-xl py-2.5 text-center text-[11.5px] border "+(i===0?'bg-[#7C3AED] border-[#7C3AED] text-[#DDD6FE] font-semibold':i===1?'border-2 border-[#7C3AED] bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] font-bold':'bg-white dark:bg-[#151522] border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-400')}><span>{d}</span><b className={"block text-sm mt-0.5 "+(i===0?'text-white':i===1?'text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#1E1B4B] dark:text-slate-100')}>{i+1}{i===0?' ✓':''}</b></div>)}</div>
+      <div className="flex gap-2">{weekDays.map((d,i)=><div key={d.day} className={"flex-1 rounded-xl py-2.5 text-center text-[11.5px] border "+(d.done?'bg-[#7C3AED] border-[#7C3AED] text-[#DDD6FE] font-semibold':i===todayIdx?'border-2 border-[#7C3AED] bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] font-bold':'bg-white dark:bg-[#151522] border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-400')}><span>{d.day}</span><b className={"block text-sm mt-0.5 "+(d.done?'text-white':i===todayIdx?'text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#1E1B4B] dark:text-slate-100')}>{d.done?'✓':'·'}</b></div>)}</div>
       </>}
       <div className="flex gap-2 flex-wrap justify-center pt-4 pb-3">
-        {['Show my full roadmap','What is Day 2?','Mark Day 1 done'].map(s=><button key={s} onClick={()=>send(s)} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-3.5 py-2 text-[13px] text-[#5B6472] dark:text-slate-300 shadow-sm">{s}</button>)}
+        {['Show my full roadmap','What is my progress?','What are my tasks today?'].map(s=><button key={s} onClick={()=>send(s)} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-3.5 py-2 text-[13px] text-[#5B6472] dark:text-slate-300 shadow-sm">{s}</button>)}
       </div>
     </> : <>
       {/* Chatting state */}
-      <div className="mt-3 md:mt-4 mx-1 md:mx-0 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-4 py-3.5 shadow-sm flex items-center gap-3">
-        <img src="/assets/hunar-logo-symbol.png" alt="" className="w-10 h-10 object-contain shrink-0"/>
-        <div className="flex-1 min-w-0"><h1 className="text-[20px] md:text-[22px] font-extrabold leading-tight">Roadmap Agent</h1>
-          <p className="text-[13px] text-[#5B6472] dark:text-slate-400"><span className="text-green-500">●</span> Online — replies instantly <span className="hidden sm:inline">· Goal: {goalLine}</span></p>
-          <p className="sm:hidden text-xs text-[#5B6472] dark:text-slate-400">Goal: {goalLine}</p></div>
-        <button onClick={startNew} className="hidden md:block bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold px-4 py-2.5 rounded-full">+ New chat</button>
+      {/* Sticky heading: stays fixed at the top while the messages scroll
+          underneath it (desktop + mobile). The input stays pinned at the
+          bottom, so only the message list scrolls. */}
+      <div className="sticky top-0 z-20 -mx-4 md:-mx-6 px-4 md:px-6 pt-2 md:pt-4 pb-2 bg-[#EDE9FE] dark:bg-[#0A0A14]">
+        <div className="mx-1 md:mx-0 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-2 md:gap-3 gap-y-1">
+          <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
+          <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Roadmap Agent</h1>
+            <p className="hidden sm:block text-[13px] text-[#5B6472] dark:text-slate-400 truncate"><span className="text-green-500">●</span> Online — replies instantly <span className="hidden sm:inline">· Goal: {goalLine}</span></p></div>
+          <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
+            <button onClick={openHistory} title="Chat history" aria-label="Chat history" className="flex items-center gap-1 bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[11px] md:text-[13px] font-bold px-2 md:px-4 py-1.5 md:py-2.5 rounded-full">{I.history({width:14,height:14})}History</button>
+            <button onClick={startNew} title="Start a new chat" aria-label="Start a new chat" className="flex items-center gap-1 bg-[#7C3AED] text-white text-[11px] md:text-[13px] font-bold px-2 md:px-4 py-1.5 md:py-2.5 rounded-full">{I.plus({width:13,height:13})}New</button>
+          </div>
+          <p className="sm:hidden w-full text-xs text-[#5B6472] dark:text-slate-400 truncate"><span className="text-green-500">●</span> Online · Goal: {goalLine}</p>
+        </div>
       </div>
       <div className="flex-1 py-4 space-y-3 overflow-y-auto">
         {msgs.map((m,i)=><div key={i} className={"flex "+(m.role==='user'?'justify-end':'justify-start')}>

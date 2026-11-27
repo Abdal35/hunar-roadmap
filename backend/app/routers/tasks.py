@@ -31,6 +31,21 @@ def _record_day_progress(conn, user_id: int, day: int):
     )
 
 
+def _unrecord_day_progress(conn, user_id: int, day: int):
+    """Remove a day from today's progress when one of its tasks is reopened.
+    Minutes stay (the time was really spent); only the done-day is removed."""
+    today = today_str()
+    row = conn.execute("SELECT days_done FROM progress WHERE user_id = ? AND date = ?",
+                       (user_id, today)).fetchone()
+    if not row:
+        return
+    days_done = jloads(row["days_done"], [])
+    if day in days_done:
+        days_done.remove(day)
+        conn.execute("UPDATE progress SET days_done = ? WHERE user_id = ? AND date = ?",
+                     (jdumps(days_done), user_id, today))
+
+
 def _maybe_complete_day(conn, user_id: int, day: int):
     """If all of the day's tasks are done (e.g. the assignment was just
     submitted and watch/read were already done), record the day in progress."""
@@ -44,6 +59,48 @@ def today(user: dict = Depends(get_current_user)):
     conn = connect()
     try:
         return build_today(conn, user["id"])
+    finally:
+        conn.close()
+
+
+class ToggleIn(BaseModel):
+    kind: str
+
+
+@router.post("/{day}/toggle")
+def toggle_task(day: int, body: ToggleIn, user: dict = Depends(get_current_user)):
+    """Flip ONE of today's tasks (watch/read) and persist it, so a checked
+    task stays checked after a refresh. The assignment is not toggled here
+    — it is completed by submitting it. If all three tasks end up done the
+    day is recorded in progress; reopening one removes it again."""
+    kind = (body.kind or "").strip()
+    if kind not in ("watch", "read"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only the watch/read tasks can be toggled here; submit the assignment to complete it.")
+    conn = connect()
+    try:
+        t = build_today(conn, user["id"])
+        if day != t["day"]:
+            raise HTTPException(status_code=400, detail="Only today's tasks can be toggled.")
+        if kind not in [x["kind"] for x in t["tasks"]]:
+            raise HTTPException(status_code=400, detail="Unknown task.")
+        done_map = task_done_map(conn, user["id"], day)
+        new_done = not done_map.get(kind, False)
+        title = next((x["title"] for x in t["tasks"] if x["kind"] == kind), kind)
+        conn.execute(
+            """INSERT INTO tasks (user_id, day, kind, title, done) VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(user_id, day, kind) DO UPDATE SET done=excluded.done""",
+            (user["id"], day, kind, title, 1 if new_done else 0),
+        )
+        if new_done:
+            _maybe_complete_day(conn, user["id"], day)
+        else:
+            _unrecord_day_progress(conn, user["id"], day)
+        log_activity(conn, user["id"], "task_toggled",
+                     f"Day {day} {kind} {'done' if new_done else 'reopened'}")
+        conn.commit()
+        return {"ok": True, "day": day, "kind": kind, "done": new_done}
     finally:
         conn.close()
 

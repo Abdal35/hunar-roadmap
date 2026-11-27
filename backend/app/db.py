@@ -96,7 +96,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS user_roadmaps (
                 user_id INTEGER PRIMARY KEY,
                 roadmap_slug TEXT,
-                current_day INTEGER NOT NULL DEFAULT 2,
+                current_day INTEGER NOT NULL DEFAULT 1,
                 started_at TEXT
             );
             CREATE TABLE IF NOT EXISTS tasks (
@@ -166,9 +166,41 @@ def init_db() -> None:
             """
         )
         _migrate_users(conn)
+        _migrate_current_day(conn)
         conn.commit()
     finally:
         conn.close()
+
+
+def _migrate_current_day(conn):
+    """Roadmaps used to start on Day 2, so Day 1 looked finished by itself.
+    Users who were put on Day 2 but have NO record of doing Day 1 or Day 2
+    (no done task, no submission, no day in progress) go back to Day 1.
+    Anyone who really did work on Day 1/2 keeps their current day."""
+    for row in conn.execute(
+            "SELECT user_id FROM user_roadmaps WHERE current_day = 2"):
+        uid = row["user_id"]
+        did_work = conn.execute(
+            "SELECT 1 FROM tasks WHERE user_id = ? AND day IN (1, 2) AND done = 1",
+            (uid,)).fetchone()
+        if did_work:
+            continue
+        submitted = conn.execute(
+            "SELECT 1 FROM submissions WHERE user_id = ? AND day IN (1, 2)",
+            (uid,)).fetchone()
+        if submitted:
+            continue
+        progressed = False
+        for r in conn.execute(
+                "SELECT days_done FROM progress WHERE user_id = ?", (uid,)):
+            days = jloads(r["days_done"], [])
+            if 1 in days or 2 in days:
+                progressed = True
+                break
+        if progressed:
+            continue
+        conn.execute("UPDATE user_roadmaps SET current_day = 1 WHERE user_id = ?",
+                     (uid,))
 
 
 def _migrate_users(conn):

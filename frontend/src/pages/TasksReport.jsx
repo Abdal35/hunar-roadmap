@@ -1,19 +1,30 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
-import { SAMPLE_PROGRESS, SAMPLE_REMINDERS, SAMPLE_TASKS_TODAY } from '../data';
 import I from '../components/icons';
 const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 
+const fmtMinutes=(m)=>{ m=Math.round(m||0); if(m<=0) return '0m'; const h=Math.floor(m/60); const r=m%60; return h? (r? `${h}h ${r}m` : `${h}h`) : `${r}m` };
+
 export default function TasksReport(){
-  const [tasks,setTasks]=useState(SAMPLE_TASKS_TODAY); const [progress,setProgress]=useState(SAMPLE_PROGRESS);
-  const [reminders,setReminders]=useState(SAMPLE_REMINDERS);
+  const [tasks,setTasks]=useState(null); const [progress,setProgress]=useState(null);
+  const [reminders,setReminders]=useState([]);
+  const [roadmap,setRoadmap]=useState(null);
   const [submissions,setSubmissions]=useState([]);
   const [text,setText]=useState(''); const [msg,setMsg]=useState(''); const [draft,setDraft]=useState('');
-  const [file,setFile]=useState(null);
+  const [file,setFile]=useState(null); const [loadError,setLoadError]=useState(false);
   const loadSubmissions=()=>api.getSubmissions().then(d=>setSubmissions(d.submissions||[])).catch(()=>{});
-  useEffect(()=>{ api.getTasksToday().then(setTasks).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{}); api.getReminders().then(r=>{ if(Array.isArray(r)&&r.length) setReminders(r) }).catch(()=>{}); loadSubmissions() },[]);
-  const toggle=(id)=>setTasks(t=>({...t,tasks:t.tasks.map(x=>x.id===id?{...x,done:!x.done}:x)}));
+  const loadTasks=()=>api.getTasksToday().then(t=>{ setTasks(t); setLoadError(false) }).catch(()=>setLoadError(true));
+  const loadProgress=()=>api.getProgress().then(setProgress).catch(()=>{});
+  useEffect(()=>{ loadTasks(); loadProgress(); api.getReminders().then(r=>{ if(Array.isArray(r)) setReminders(r) }).catch(()=>{}); api.getRoadmap().then(d=>setRoadmap(d.roadmap||null)).catch(()=>{}); loadSubmissions() },[]);
+  // Toggling a task saves it on the backend, so it stays done after a
+  // refresh. (It used to flip local state only and come back on reload.)
+  const toggle=async(t)=>{
+    const day=tasks.day;
+    setTasks(x=>({...x,tasks:x.tasks.map(y=>y.id===t.id?{...y,done:!y.done}:y)}));
+    try{ await api.toggleTask(day,t.kind); loadTasks(); loadProgress(); }
+    catch{ setTasks(x=>({...x,tasks:x.tasks.map(y=>y.id===t.id?{...y,done:!y.done}:y)})); setMsg('Could not save that — please try again when the backend is reachable.'); }
+  };
   const submit=async(e)=>{ e.preventDefault();
     const trimmed=(text||'').trim();
     if(!trimmed && !file){ setMsg('Write your answer or attach a file first.'); return }
@@ -22,33 +33,54 @@ export default function TasksReport(){
       if(file){
         const fd=new FormData();
         fd.append('text', trimmed); if(isUrl) fd.append('link', trimmed); fd.append('file', file);
-        await api.submitTask(tasks.assignment?.day||2, fd);
+        await api.submitTask(tasks.assignment?.day||tasks.day, fd);
       } else {
-        await api.submitTask(tasks.assignment?.day||2, {text: trimmed, link: isUrl?trimmed:''});
+        await api.submitTask(tasks.assignment?.day||tasks.day, {text: trimmed, link: isUrl?trimmed:''});
       }
       setMsg('Assignment submitted — well done!'); setText(''); setFile(null);
-      loadSubmissions(); api.getTasksToday().then(setTasks).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{});
-    }catch{ setMsg('Saved locally — the backend is not reachable, so this was not sent yet.') } };
-  const hours=(progress.time_this_week_minutes||150)/60;
+      loadSubmissions(); loadTasks(); loadProgress();
+    }catch{ setMsg('Could not reach the backend — this was not sent yet. Please try again.') } };
+  if(!tasks) return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 py-5 md:py-6">
+    <h1 className="text-[26px] font-extrabold">Tasks &amp; Report</h1>
+    {loadError
+      ? <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">Could not load your tasks — the backend is not reachable. Please try again.</p>
+      : <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">Loading your tasks…</p>}
+  </div>;
+  if(!tasks.roadmap_slug) return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 py-5 md:py-6 text-center">
+    <h1 className="text-[26px] font-extrabold">Tasks &amp; Report</h1>
+    <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">No roadmap yet — your daily tasks will appear here once you have one.</p>
+    <Link to="/" className="inline-block mt-5 bg-[#7C3AED] text-white font-bold px-6 py-3 rounded-full">Generate one in chat →</Link></div>;
+  const total=roadmap?.total_days||tasks.day;
+  const todayDone=progress?.today_done ?? tasks.tasks.filter(t=>t.done).length;
+  const todayTotal=progress?.today_total ?? tasks.tasks.length;
+  const pending=todayTotal-todayDone;
+  const streak=progress?.streak||0;
+  const weekDays=progress?.week_days||[];
+  const weekDone=weekDays.filter(d=>d.done).length;
+  const hours=fmtMinutes(progress?.time_this_week_minutes||0);
+  const currentDay=progress?.current_day||tasks.day;
+  const daysDone=progress?.days_done_count||0;
+  const pct=progress?.percent||0;
+  const weekNo=Math.ceil(currentDay/7);
   return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 py-5 md:py-6">
-    <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">DAY {tasks.day} OF 60 · CSS BASICS</p>
+    <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">DAY {tasks.day} OF {total}{tasks.day_title ? ' · '+tasks.day_title.toUpperCase() : ''}</p>
     <h1 className="text-[26px] font-extrabold mt-1">Tasks &amp; Report</h1>
-    <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">{progress.today_done} of {progress.today_total} tasks done — {progress.today_total-progress.today_done} assignment still pending</p>
+    <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">{todayDone} of {todayTotal} tasks done — {pending} {pending===1?'task':'tasks'} still pending</p>
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
-      {[['2/3','Tasks done'],['1','Assignment'],['1h 30m','Time today'],[progress.streak+' days','Streak']].map(([v,l])=>(
+      {[[`${todayDone}/${todayTotal}`,'Tasks done'],[`${pending}`,'Pending'],[hours,'Time this week'],[streak+' days','Streak']].map(([v,l])=>(
         <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6]">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
     </div>
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
       <h2 className="font-extrabold text-[15px]">TO DO TODAY</h2>
       <div className="mt-3 space-y-2">{tasks.tasks.map(t=>(
-        <button key={t.id} onClick={()=>toggle(t.id)} className="w-full flex items-center gap-3 text-left rounded-xl border border-[#DDD6FE] dark:border-[#262640] px-3.5 py-3">
+        <button key={t.id} onClick={()=>toggle(t)} className="w-full flex items-center gap-3 text-left rounded-xl border border-[#DDD6FE] dark:border-[#262640] px-3.5 py-3">
           <span className={"w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 "+(t.done?'bg-[#7C3AED] text-white':'border-2 border-[#DDD6FE] dark:border-[#262640]')}>{t.done?'✓':''}</span>
           <span className={"flex-1 text-sm font-semibold "+(t.done?'line-through text-[#5B6472]':'')}>{t.title}</span>
           {t.kind==='assignment' && <span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Submit</span>}
         </button>))}</div>
     </div>
     <form onSubmit={submit} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
-      <h2 className="font-extrabold text-[15px]">SUBMIT ASSIGNMENT — DAY {tasks.assignment?.day||2}</h2>
+      <h2 className="font-extrabold text-[15px]">SUBMIT ASSIGNMENT — DAY {tasks.assignment?.day||tasks.day}</h2>
       <p className="text-sm font-semibold mt-1.5">{tasks.assignment?.title}</p>
       <p className="text-[13px] text-[#5B6472] dark:text-slate-400">{tasks.assignment?.description}</p>
       <textarea value={text} onChange={e=>setText(e.target.value)} placeholder="Paste your work link or write your answer here..." rows={3} className="w-full mt-3 border border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#0A0A14] rounded-xl p-3 text-sm"/>
@@ -77,22 +109,25 @@ export default function TasksReport(){
     </div>
     <Link to="/roadmap" className="block bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
       <h2 className="font-extrabold text-[15px]">MY ROADMAP</h2>
-      <p className="text-sm mt-1.5 font-semibold">Web Developer — Week 1 of 8</p>
-      <p className="text-[13px] text-[#5B6472] dark:text-slate-400">7 of 60 days done · 12% complete · 53 days to go</p>
-      <span className="inline-block mt-2.5 bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Continue Day 2 →</span></Link>
+      {roadmap
+        ? <><p className="text-sm mt-1.5 font-semibold">{roadmap.title} — Week {weekNo} of {Math.ceil(total/7)}</p>
+          <p className="text-[13px] text-[#5B6472] dark:text-slate-400">{daysDone} of {total} days done · {pct}% complete · {Math.max(total-daysDone,0)} days to go</p></>
+        : <p className="text-sm mt-1.5 text-[#5B6472] dark:text-slate-400">Your roadmap will appear here.</p>}
+      <span className="inline-block mt-2.5 bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Continue Day {currentDay} →</span></Link>
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
       <h2 className="font-extrabold text-[15px]">THIS WEEK</h2>
-      <div className="flex gap-2 mt-3">{WEEK.map((d,i)=><div key={d} className={"flex-1 rounded-xl py-2.5 text-center text-[11.5px] border "+(i===0?'bg-[#7C3AED] border-[#7C3AED] text-[#DDD6FE] font-semibold':i===1?'border-2 border-[#7C3AED] bg-white dark:bg-[#151522] text-[#7C3AED] font-bold':'bg-white dark:bg-[#151522] border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-400')}><span>{d}</span><b className={"block text-sm mt-0.5 "+(i===0?'text-white':'text-[#1E1B4B] dark:text-slate-100')}>{i+1}{i===0?' ✓':''}</b></div>)}</div>
-      <h2 className="font-extrabold text-[15px] mt-5">TIME THIS WEEK · {hours.toFixed(1).replace('.0','')}h {Math.round(hours*60%60)?'':''}</h2>
-      <div className="flex items-end gap-2 h-24 mt-3">{[60,90,0,0,0,0,0].map((m,i)=><div key={i} className="flex-1 flex flex-col items-center gap-1"><span className="text-[11px] text-[#5B6472] dark:text-slate-400">{m?m/60+'h':'—'}</span><div className="w-full rounded-t-lg bg-[#7C3AED]" style={{height:Math.max(m?m/90*64:4,4)+'px',opacity:m?1:.25}}/>{WEEK[i]}</div>)}</div>
-      <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-2">{hours}h this week · Mon–Tue done, rest upcoming</p>
+      {weekDays.length===0
+        ? <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-3">No activity this week yet — finish a task and it will show here.</p>
+        : <><div className="flex gap-2 mt-3">{weekDays.map((d,i)=><div key={d.day} className={"flex-1 rounded-xl py-2.5 text-center text-[11.5px] border "+(d.done?'bg-[#7C3AED] border-[#7C3AED] text-white font-bold':'bg-white dark:bg-[#151522] border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-400')}><span>{d.day}</span><b className={"block text-sm mt-0.5 "+(d.done?'text-white':'text-[#1E1B4B] dark:text-slate-100')}>{d.done?'✓':'·'}</b></div>)}</div>
+          <h2 className="font-extrabold text-[15px] mt-5">TIME THIS WEEK · {hours}</h2>
+          <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-2">{hours} this week · {weekDone} of {weekDays.length} days done</p></>}
     </div>
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
       <h2 className="font-extrabold text-[15px]">REMINDERS — PENDING TASKS</h2>
+      {reminders.length===0 && <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-3">Nothing pending — you're all caught up.</p>}
       {reminders.map(r=><div key={r.id} className="flex items-center gap-3 mt-3 border border-[#DDD6FE] dark:border-[#262640] rounded-xl p-3.5">
         <span className="w-9 h-9 rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] flex items-center justify-center shrink-0">{I.bell({width:18,height:18})}</span>
-        <div className="flex-1 min-w-0"><p className="text-sm font-semibold">{r.title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400">{r.detail||''}</p></div>
-        <button className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold whitespace-nowrap">Remind me</button></div>)}
+        <div className="flex-1 min-w-0"><p className="text-sm font-semibold">{r.title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400">{r.detail||''}</p></div></div>)}
     </div>
   </div>
 }

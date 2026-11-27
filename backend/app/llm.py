@@ -17,7 +17,7 @@ import time
 import httpx
 
 from . import providers as prov
-from .groq import resource_for_goal, slugify, video_for_day
+from .groq import links_for_day, slugify, video_for_day
 
 CLAUDE_VERSION = "2023-06-01"
 
@@ -236,7 +236,6 @@ def _ensure_complete_days(months, goal):
     never just a title. The filler is DISTINCT per day (a rotating video,
     topic-specific learn points and assignment), never the same resource
     repeated for every day. Mutates and returns the months."""
-    res = resource_for_goal(goal)
     for m in months or []:
         for w in m.get("weeks", []) or []:
             for d in w.get("days", []) or []:
@@ -249,7 +248,7 @@ def _ensure_complete_days(months, goal):
                     v["title"] = f"{title} — {v['source']} tutorial"
                     d["video"] = v
                 if not d.get("links"):
-                    d["links"] = [dict(x) for x in res["links"]]
+                    d["links"] = links_for_day(goal, d.get("day") or 1)
                 if not d.get("assignment"):
                     d["assignment"] = f"Practise {title} with a small exercise and save your work."
                 d["detail"] = True
@@ -279,11 +278,17 @@ async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 mon
         "in the whole roadmap may share a title, and never repeat the same 7 headings every "
         "week. Every day's material ('learn' points), video, links and assignment must be "
         "specific to THAT day's topic, not generic. Every day's video must be different and "
-        "match that day's topic — use a different real video/channel per day, never the same "
-        "video URL for every day. "
+        "match that day's topic — use a different real video per day, never the same "
+        "video URL for every day, and never a channel page (no youtube.com/@, /channel/, "
+        "/c/ or /user/ links) — every video URL must be one specific video "
+        "(youtube.com/watch?v=... or youtu.be/...). Every day's 2 reading links must be DIFFERENT from every "
+        "other day's links in the whole roadmap — never repeat a reading-link URL on any "
+        "other day — and each link must match that day's topic. "
         "Use real public URLs only where you are certain (developer.mozilla.org, "
-        "w3schools.com, freecodecamp.org, youtube.com/@TraversyMedia, docs.python.org, "
+        "w3schools.com, freecodecamp.org, docs.python.org, "
         "react.dev, roadmap.sh); otherwise set url to null — never invent a URL. "
+        "Reading links must be specific deep pages for that day's topic, never a "
+        "homepage or a section index. "
         "Keep steps in plain, easy language."
     )
     text, _, _, _ = await llm_chat(conn, [{"role": "user", "content": prompt}])

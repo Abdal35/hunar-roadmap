@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import api from '../../api';
-import { SAMPLE_ADMIN_ROADMAPS, SAMPLE_ROADMAP } from '../../data';
 import I from '../../components/icons';
 export default function AdminRoadmaps(){
-  const [rows,setRows]=useState(SAMPLE_ADMIN_ROADMAPS); const [offline,setOffline]=useState(false);
+  const [rows,setRows]=useState([]); const [offline,setOffline]=useState(false); const [loaded,setLoaded]=useState(false);
   const [view,setView]=useState(null); const [editing,setEditing]=useState(null);
   const [form,setForm]=useState({title:'',description:'',json:''}); const [msg,setMsg]=useState(''); const [confirmDel,setConfirmDel]=useState(null);
-  useEffect(()=>{ api.adminRoadmaps().then(r=>{ if(Array.isArray(r)&&r.length) setRows(r) }).catch(()=>setOffline(true)) },[]);
-  const openView=async(r)=>{ setView(r); try{ const full=await api.adminRoadmap(r.slug); setView({...r,...full}) }catch{ setView({...r,months:SAMPLE_ROADMAP.months}) } };
-  const openEdit=async(r)=>{ try{ const full=await api.adminRoadmap(r.slug); setForm({title:full.title||r.title,description:full.description||'',json:JSON.stringify(full,null,2)}) }catch{ setForm({title:r.title,description:'',json:JSON.stringify(SAMPLE_ROADMAP,null,2)}) } setEditing(r) };
+  useEffect(()=>{ api.adminRoadmaps().then(r=>{ if(Array.isArray(r)) setRows(r); setLoaded(true) }).catch(()=>{ setOffline(true); setLoaded(true) }) },[]);
+  const openView=async(r)=>{ setView(r); try{ const full=await api.adminRoadmap(r.slug); setView({...r,...full}) }catch{ setView({...r,months:[]}) } };
+  const openEdit=async(r)=>{ try{ const full=await api.adminRoadmap(r.slug); setForm({title:full.title||r.title,description:full.description||'',json:JSON.stringify(full,null,2)}) }catch{ setForm({title:r.title,description:'',json:''}); setMsg('Could not load that roadmap — the backend is not reachable.') } setEditing(r) };
   const openAdd=()=>{ setForm({title:'',description:'',json:JSON.stringify({slug:'',title:'',goal:'',level:'Beginner',duration:'',total_days:0,months:[]},null,2)}); setEditing({slug:'__new__'}) };
   const save=async()=>{ let data; try{ data=JSON.parse(form.json) }catch{ setMsg('The JSON outline is not valid JSON.'); return }
     try{
@@ -21,8 +20,9 @@ export default function AdminRoadmaps(){
     <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">ADMIN · ROADMAP LIBRARY</p>
     <div className="flex items-center justify-between gap-3 mt-1"><h1 className="text-[26px] font-extrabold">Roadmaps</h1>
       <button onClick={openAdd} className="bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2.5 rounded-full flex items-center gap-1.5">{I.plus({width:14,height:14})} Add roadmap</button></div>
-    {offline && <p className="text-xs text-amber-600 font-semibold mt-1">Backend not reachable — showing sample data.</p>}
+    {offline && <p className="text-xs text-amber-600 font-semibold mt-1">Backend not reachable — no roadmaps to show right now. Please try again.</p>}
     {msg && <p className="text-green-600 text-sm font-semibold mt-2">{msg}</p>}
+    {loaded && rows.length===0 && !offline && <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-4">No roadmaps in the library yet.</p>}
     <div className="grid grid-cols-3 gap-3 mt-4">
       {[['Roadmaps in library',rows.length],['Total times used',rows.reduce((a,r)=>a+(r.times_used||0),0)],['Most used',rows.slice().sort((a,b)=>(b.times_used||0)-(a.times_used||0))[0]?.title||'—']].map(([l,v])=>(
         <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6] truncate">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}

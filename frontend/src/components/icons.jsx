@@ -12,6 +12,7 @@ export const I={
   providers:(p)=><svg {...P()} {...p}><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>,
   reports:(p)=><svg {...P()} {...p}><path d="M3 3v18h18"/><path d="M7 15v-4M12 17V7M17 13v-2"/></svg>,
   menu:(p)=><svg {...P()} {...p}><path d="M4 6h16M4 12h16M4 18h16"/></svg>,
+  history:(p)=><svg {...P()} {...p}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>,
   x:(p)=><svg {...P()} {...p}><path d="M18 6 6 18M6 6l12 12"/></svg>,
   plus:(p)=><svg {...P()} {...p}><path d="M12 5v14M5 12h14"/></svg>,
   send:(p)=><svg {...P()} {...p}><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>,

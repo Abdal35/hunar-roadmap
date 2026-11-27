@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { getToken } from '../api';
-import { SAMPLE_REMINDERS } from '../data';
 import I from './icons';
 // Global toast, non-modal, no scrim. Shows only with a pending task and
 // only if not dismissed this session. Never shown to a guest (no token):
 // a guest has no tasks, and the reminder must not show personal data.
+// No sample fallback: if the backend cannot be reached, nothing shows.
 export default function ReminderPopup(){
   const [rem,setRem]=useState(null);
   const [dismissed,setDismissed]=useState(()=>sessionStorage.getItem('hunar-reminder-dismissed')==='1');
@@ -13,7 +13,7 @@ export default function ReminderPopup(){
     if(!getToken() || dismissed) return;
     let live=true;
     api.getReminders().then(r=>{ if(live && Array.isArray(r) && r.length) setRem(r[0]) })
-      .catch(()=>{ if(live) setRem(SAMPLE_REMINDERS[0]) });
+      .catch(()=>{ /* no reminder when the backend is unreachable */ });
     return ()=>{ live=false };
   },[dismissed]);
   if(!getToken() || !rem || dismissed) return null;

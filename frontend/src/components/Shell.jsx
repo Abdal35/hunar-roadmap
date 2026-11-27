@@ -3,8 +3,10 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import I from './icons';
 import ReminderPopup from './ReminderPopup';
 
-// SAMPLE contact details — the user will provide real ones later.
-export const CS = { email:'support@hunar.app', phone:'+92 300 1234567', telegram:'@hunar_support' };
+// Customer Service contacts: NO sample values. The real email, WhatsApp
+// and Telegram will be added here when the user provides them; until then
+// the drawer says so instead of showing made-up contact details.
+export const CS = { email:'', phone:'', telegram:'' };
 
 const NAV=[
   {to:'/',label:'Home',icon:I.home,end:true},
@@ -29,9 +31,11 @@ function CSBlock(){
       <span className={"transition-transform text-[#94A3B8] shrink-0 "+(open?'rotate-90':'')}>{I.chevronRight({width:18,height:18})}</span>
     </button>
     {open && <div>
-      {sub('bg-[#7C3AED]', I.mail({width:18,height:18}), 'Email', CS.email)}
-      {sub('bg-[#25D366]', I.messageCircle({width:18,height:18}), 'WhatsApp', CS.phone)}
-      {sub('bg-[#229ED9]', I.sendPlane({width:18,height:18}), 'Telegram', CS.telegram)}
+      {CS.email || CS.phone || CS.telegram ? <>
+        {CS.email && sub('bg-[#7C3AED]', I.mail({width:18,height:18}), 'Email', CS.email)}
+        {CS.phone && sub('bg-[#25D366]', I.messageCircle({width:18,height:18}), 'WhatsApp', CS.phone)}
+        {CS.telegram && sub('bg-[#229ED9]', I.sendPlane({width:18,height:18}), 'Telegram', CS.telegram)}
+      </> : <p className="text-[13px] text-[#5B6472] dark:text-slate-400 px-3.5 py-2">Our support email, WhatsApp and Telegram will be added here soon.</p>}
     </div>}
   </div>
 }

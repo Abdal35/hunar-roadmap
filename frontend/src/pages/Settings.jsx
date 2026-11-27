@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { clearAuth, getUser } from '../api';
+import api, { clearAuth, getUser } from '../api';
 import { useTheme, useSettings } from '../theme';
 import { CSBlock } from '../components/Shell';
 import PlanCard from '../components/PlanCard';
@@ -17,6 +17,9 @@ function Card({title,children}){ return <section className="bg-white dark:bg-[#1
 export default function Settings(){
   const {theme,setTheme,fontSize,setFontSize}=useTheme(); const [s,update]=useSettings();
   const user=getUser(); const nav=useNavigate(); const [confirmDel,setConfirmDel]=useState(false);
+  // Learning rows show the user's REAL profile values (not fixed defaults).
+  const [profile,setProfile]=useState(null);
+  useEffect(()=>{ api.getProfile().then(setProfile).catch(()=>{}) },[]);
   const t=(k,d=true)=> s[k]===undefined?d:!!s[k];
   return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
     <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">MY ACCOUNT · PREFERENCES</p>
@@ -49,9 +52,9 @@ export default function Settings(){
       </div>
       <div className="space-y-4 md:space-y-6">
         <Card title="LEARNING">
-          <Row title="Daily goal" sub="2 hours" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">2 hours</span>}/>
+          <Row title="Daily goal" sub={profile?.time_per_day||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{profile?.time_per_day||'Set'}</Link>}/>
           <Row title="Reminder time" sub="6:00 PM" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">6:00 PM</span>}/>
-          <Row title="Language" sub="English" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">English</span>}/>
+          <Row title="Language" sub={profile?.language||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{profile?.language||'Set'}</Link>}/>
         </Card>
         <Card title="APPEARANCE">
           <div className="flex items-center gap-3 py-3 border-b border-[#EDE9FE] dark:border-white/5"><div className="flex-1"><p className="text-sm font-semibold">Theme</p><p className="text-xs text-[#5B6472] dark:text-slate-400">Light or dark</p></div>
