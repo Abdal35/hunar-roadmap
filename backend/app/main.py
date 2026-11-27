@@ -45,3 +45,40 @@ app.include_router(roadmaps.router)
 app.include_router(tasks.router)
 app.include_router(progress.router)
 app.include_router(admin.router)
+
+
+# ---- Single-port serving (free hosts / Replit) ----
+# When the frontend build exists (frontend/dist), serve it from this same
+# FastAPI app so the whole app runs on ONE port: the frontend already calls
+# the API relatively (fetch('/api' + path)), so no frontend change and no
+# CORS issue. This is ONLY active when frontend/dist/index.html exists —
+# local dev and the Codespace use the Vite dev server on 5173, where dist
+# is absent or stale, so the backend never serves the frontend there. All
+# API routers are registered above, so /api/... always wins; this catch-all
+# only handles paths no API route matched.
+from pathlib import Path  # noqa: E402
+
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+
+_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+_INDEX = _DIST / "index.html"
+
+if _INDEX.is_file():
+
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
+    def serve_spa(full_path: str):
+        # Never intercept the API: an unmatched /api/... path is a real 404.
+        if full_path == "api" or full_path.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        # Serve a real built file when the path matches one (JS/CSS/images).
+        candidate = (_DIST / full_path).resolve()
+        try:
+            candidate.relative_to(_DIST.resolve())
+        except ValueError:
+            # Path escapes dist (e.g. "..") — fall back to the SPA shell.
+            return FileResponse(_INDEX)
+        if candidate.is_file():
+            return FileResponse(candidate)
+        # Anything else is an SPA route (/, /login, /roadmap, ...) — serve
+        # the built shell and let React Router render the page.
+        return FileResponse(_INDEX)
