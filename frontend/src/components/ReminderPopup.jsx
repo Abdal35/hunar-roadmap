@@ -18,7 +18,7 @@ export default function ReminderPopup(){
   },[dismissed]);
   if(!getToken() || !rem || dismissed) return null;
   const dismiss=()=>{ setDismissed(true); sessionStorage.setItem('hunar-reminder-dismissed','1') };
-  return <div className="fixed z-40 right-4 bottom-[76px] md:bottom-5 md:right-5 left-4 md:left-auto md:w-[340px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-4">
+  return <div className="fixed z-40 right-4 bottom-[110px] md:bottom-[110px] left-4 md:left-auto md:w-[340px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-4">
     <div className="flex items-start justify-between gap-2">
       <div className="flex items-center gap-2"><span className="w-9 h-9 rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center">{I.bell({width:18,height:18})}</span>
         <div><p className="text-[13px] font-bold">Reminder · 1 task pending</p><p className="text-xs text-[#5B6472] dark:text-slate-400">Day {rem.day} assignment</p></div></div>

@@ -22,6 +22,11 @@ def reminders(user: dict = Depends(get_current_user)):
     conn = connect()
     try:
         t = build_today(conn, user["id"])
+        # No roadmap yet -> no real pending tasks. build_today falls back to
+        # a default Day 1 when there is no roadmap, so without this check a
+        # brand-new user would get a reminder about tasks they never started.
+        if not t.get("roadmap_slug"):
+            return []
         pending = [x for x in t["tasks"] if not x["done"]]
         if not pending:
             return []

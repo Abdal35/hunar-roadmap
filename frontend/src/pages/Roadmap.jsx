@@ -14,7 +14,7 @@ export default function Roadmap(){
   const [currentDay,setCurrentDay]=useState(1);
   const [openDay,setOpenDay]=useState(1); const [mobileDay,setMobileDay]=useState(null);
   const [msg,setMsg]=useState('');
-  useEffect(()=>{ api.getRoadmap().then(d=>{ setRoadmap(d.roadmap||d||null); setLoading(false) }).catch(()=>{ setLoadError(true); setLoading(false) });
+  useEffect(()=>{ api.getRoadmap().then(d=>{ setRoadmap(d.roadmap||null); setLoading(false) }).catch(()=>{ setLoadError(true); setLoading(false) });
     api.getProgress().then(p=>{ if(Array.isArray(p.days_done)) { setDone(p.days_done); try{ localStorage.setItem('hunar-done-days',JSON.stringify(p.days_done)) }catch{} } if(p.current_day){ setCurrentDay(p.current_day); setOpenDay(p.current_day) } }).catch(()=>{}) },[]);
   if(loading) return <div className="p-8 text-center text-[#5B6472]">Loading your roadmap…</div>;
   if(loadError) return <div className="max-w-[780px] mx-auto px-5 py-16 text-center">
@@ -68,7 +68,7 @@ export default function Roadmap(){
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 shadow-sm">
       <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">MY LEARNING PATH</p>
       <h1 className="text-[26px] font-extrabold mt-1">Your Roadmap</h1>
-      <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">{roadmap.title} · {roadmap.duration} · {total} days · {roadmap.level}</p>
+      <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">{[roadmap.title, roadmap.duration, total+' days', roadmap.level].filter(Boolean).join(' · ')}</p>
       <div className="flex items-center gap-3 mt-3"><div className="flex-1 h-[7px] rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden"><i className="block h-full bg-[#7C3AED]" style={{width:pct+'%'}}/></div><span className="text-sm font-bold">{pct}% done · {doneCount} of {total} days</span></div>
       <div className="flex items-center justify-between mt-3"><span className="text-sm text-[#5B6472] dark:text-slate-400">Continue Day {currentDay}</span><button onClick={()=>setMobileDay(currentDay)} className="md:hidden bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Open Day {currentDay} →</button><Link to="/tasks" className="hidden md:inline-block bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Continue Day {currentDay} →</Link></div>
       {msg && <p className="text-green-600 text-sm font-semibold mt-2">{msg}</p>}
