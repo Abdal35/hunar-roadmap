@@ -14,6 +14,34 @@ def normalize_goal(goal: str) -> str:
     return re.sub(r"\s+", " ", (goal or "").strip().lower())
 
 
+def _ml_library_matches(conn, goal: str):
+    """Our own trained ML matcher, tried FIRST.
+
+    Returns [(row, 100)] when the model confidently matches the goal to
+    a library roadmap, else []. The model is a TF-IDF matcher trained on
+    ~243,000 goal phrasings generated from the 34 library roadmaps
+    (backend/app/ml_training_data.json) — pure stdlib, no API, no tokens.
+    It only answers when its confidence is at least the threshold baked
+    into the model; anything weaker returns [] here and the caller falls
+    back to the rule-based find_library_matches() below, which is
+    unchanged. A missing or corrupt model file also just returns [] —
+    the matcher never breaks a request."""
+    try:
+        from .ml_matcher import match_goal
+        result = match_goal(goal)
+    except Exception:
+        return []
+    if not result:
+        return []
+    slug, _confidence = result
+    row = conn.execute(
+        "SELECT * FROM roadmaps WHERE slug = ? AND is_library = 1",
+        (slug,)).fetchone()
+    if row is None:
+        return []
+    return [(row, 100)]
+
+
 def find_library_matches(conn, goal: str):
     """Fuzzy match: returns a list of (row, score) for library roadmaps that
     match the goal, best score first. Slug equality wins, then substring on
@@ -206,7 +234,12 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str):
     if not goal:
         goal = "Web Developer"
 
-    matches = find_library_matches(conn, goal)
+    # Step (1) — library match. Our own trained ML matcher goes first;
+    # if it is confident, use its roadmap. Otherwise fall back to the
+    # rule-based matcher, which is unchanged.
+    matches = _ml_library_matches(conn, goal)
+    if not matches:
+        matches = find_library_matches(conn, goal)
     if matches:
         # Prefer a library roadmap that already fits this profile.
         for row, _score in matches:
