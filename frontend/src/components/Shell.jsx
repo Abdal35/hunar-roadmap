@@ -3,10 +3,14 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import I from './icons';
 import ReminderPopup from './ReminderPopup';
 
-// Customer Service contacts: NO sample values. The real email, WhatsApp
-// and Telegram will be added here when the user provides them; until then
-// the drawer says so instead of showing made-up contact details.
-export const CS = { email:'', phone:'', telegram:'' };
+// Customer Service contacts (provided by Muhammad, 2026-12-12). The values
+// themselves are never displayed — each row is just a tap target that opens
+// the chat/email directly.
+export const CS = {
+  email: 'shorts3535@gmail.com',
+  phone: '923227292935',
+  telegram: 'Cryptoshop92',
+};
 
 const NAV=[
   {to:'/',label:'Home',icon:I.home,end:true},
@@ -16,14 +20,14 @@ const NAV=[
 ];
 function CSBlock(){
   const [open,setOpen]=useState(false);
-  const sub=(bg,icon,label,value)=>(<div className="flex items-center gap-3 pl-3.5 pr-2.5 py-[9px] rounded-xl">
+  const sub=(bg,icon,label,hint,href)=>(<a href={href} target="_blank" rel="noreferrer" className="flex items-center gap-3 pl-3.5 pr-2.5 py-[9px] rounded-xl hover:bg-[#EDE9FE]/60 dark:hover:bg-white/10">
     <span className={"w-9 h-9 rounded-[10px] text-white flex items-center justify-center shrink-0 "+bg}>{icon}</span>
     <span className="flex-1 min-w-0">
       <span className="block text-[13.5px] font-bold text-[#1E1B4B] dark:text-slate-100">{label}</span>
-      <span className="block text-xs text-[#5B6472] dark:text-slate-400 mt-px truncate">{value}</span>
+      <span className="block text-xs text-[#5B6472] dark:text-slate-400 mt-px truncate">{hint}</span>
     </span>
     <span className="text-[#94A3B8] shrink-0">{I.chevronRight({width:16,height:16})}</span>
-  </div>);
+  </a>);
   return <div className="w-full">
     <button onClick={()=>setOpen(!open)} className="w-full flex items-center gap-3 px-2.5 py-[11px] rounded-xl hover:bg-[#EDE9FE]/60 dark:hover:bg-white/10">
       <span className="w-10 h-10 rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.headset({width:20,height:20})}</span>
@@ -32,9 +36,9 @@ function CSBlock(){
     </button>
     {open && <div>
       {CS.email || CS.phone || CS.telegram ? <>
-        {CS.email && sub('bg-[#7C3AED]', I.mail({width:18,height:18}), 'Email', CS.email)}
-        {CS.phone && sub('bg-[#25D366]', I.messageCircle({width:18,height:18}), 'WhatsApp', CS.phone)}
-        {CS.telegram && sub('bg-[#229ED9]', I.sendPlane({width:18,height:18}), 'Telegram', CS.telegram)}
+        {CS.phone && sub('bg-[#25D366]', I.messageCircle({width:18,height:18}), 'WhatsApp', 'Tap to chat', 'https://wa.me/'+CS.phone)}
+        {CS.telegram && sub('bg-[#229ED9]', I.sendPlane({width:18,height:18}), 'Telegram', 'Tap to chat', 'https://t.me/'+CS.telegram)}
+        {CS.email && sub('bg-[#7C3AED]', I.mail({width:18,height:18}), 'Email', 'Tap to send email', 'mailto:'+CS.email)}
       </> : <p className="text-[13px] text-[#5B6472] dark:text-slate-400 px-3.5 py-2">Our support email, WhatsApp and Telegram will be added here soon.</p>}
     </div>}
   </div>
