@@ -57,10 +57,12 @@ export default function Home(){
   // messages. Returning to Home therefore shows the SAME chat.
   // A guest makes NO API calls here — the welcome page is public.
   useEffect(()=>{ if(isGuest) return; api.getProfile().then(setProfile).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{}); api.getRoadmap().then(d=>setRoadmap(d.roadmap||null)).catch(()=>{}); api.getTasksToday().then(setTodayTask).catch(()=>{});
-    api.listChatThreads().then(async d=>{ const list=(d.threads||[]).filter(t=>t.message_count>0); setThreads(list); if(list.length===0) return;
+    api.listChatThreads().then(async d=>{ const all=d.threads||[]; const list=all.filter(t=>t.message_count>0); setThreads(list);
       let active=null; try{ active=parseInt(localStorage.getItem(ACTIVE_THREAD_KEY)||'',10)||null; }catch(e){}
-      if(active && list.some(t=>t.id===active)){ await openThread(active); return; }
-      await openThread(list[0].id); }).catch(()=>{}) },[]);
+      // The chat the user last chose stays open — including a brand-new
+      // empty chat. Never jump back to an old chat on return.
+      if(active && all.some(t=>t.id===active)){ await openThread(active); return; }
+      if(list.length>0) await openThread(list[0].id); }).catch(()=>{}) },[]);
   useEffect(()=>{ if(generating){ const t=setInterval(()=>setRot(r=>(r+1)%ROTATING.length),2600); return ()=>clearInterval(t) } },[generating]);
   useEffect(()=>{ bottomRef.current?.scrollIntoView({behavior:'smooth'}) },[msgs,generating]);
   const chatting = msgs.length>0;
@@ -129,7 +131,7 @@ export default function Home(){
 
   // Expose "+ New" to the Shell top bar via a custom event bridge.
   // A guest gets the login prompt instead of the history panel.
-  useEffect(()=>{ const h=()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setHistoryOpen(true); }; window.addEventListener('hunar:newchat',h); return ()=>window.removeEventListener('hunar:newchat',h) },[]);
+  useEffect(()=>{ const h=()=>{ startNew(); }; window.addEventListener('hunar:newchat',h); return ()=>window.removeEventListener('hunar:newchat',h) },[]);
 
   return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 flex flex-col min-h-full">
     {!chatting ? <>
@@ -145,6 +147,10 @@ export default function Home(){
       {!isGuest && progress && <div className="hidden md:grid grid-cols-4 gap-3 mt-5">
         {[[`${progress.streak||0} days`,'Streak'],[`${todayDone} / ${todayTotal}`,'Tasks done'],[fmtMinutes(progress.time_this_week_minutes),'Learning time'],[`${progress.percent||0}%`,'Roadmap done']].map(([v,l])=>(
           <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 text-center shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6]">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
+      </div>}
+      {!isGuest && <div className="flex items-center justify-center gap-2 mt-4">
+        <button onClick={openHistory} className="flex items-center gap-1 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold px-4 py-2 rounded-full shadow-sm">{I.history({width:14,height:14})}History</button>
+        <button onClick={startNew} className="flex items-center gap-1 bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full shadow">{I.plus({width:13,height:13})}New chat</button>
       </div>}
       <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-5 mb-2.5">POPULAR ROADMAPS — START IN ONE TAP</p>
       <div className="grid md:grid-cols-3 gap-3">

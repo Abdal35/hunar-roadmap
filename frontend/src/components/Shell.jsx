@@ -62,7 +62,6 @@ export default function Shell({showNew, onNew}){
       <header className="md:hidden flex items-center justify-center relative px-4 py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-b border-[#DDD6FE] dark:border-[#262640] shrink-0">
         <button aria-label="Menu" onClick={()=>setDrawer(true)} className="absolute left-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.menu({})}</button>
         <span className="flex items-center gap-2 font-extrabold text-[17px]"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 object-contain"/>Hunar</span>
-        {isChat && <button onClick={onNew} className="absolute right-3 flex items-center gap-1 bg-[#7C3AED] text-white text-xs font-bold px-2.5 py-1.5 rounded-full shadow">{I.plus({width:13,height:13})} New</button>}
       </header>
       <main className="flex-1 min-h-0 overflow-y-auto pb-[78px] md:pb-0"><Outlet/></main>
       {/* Mobile bottom bar */}
