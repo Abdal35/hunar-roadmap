@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from ..auth import require_admin
+from ..auth import hash_password, require_admin
 from ..crypto import encrypt_key
 from ..db import (connect, get_profile_row, get_roadmap, get_user_roadmap_slug, jdumps,
                   jloads, now_iso, profile_to_dict, roadmap_row_to_dict, row_to_dict,
@@ -128,9 +128,70 @@ def get_user(user_id: int, admin: dict = Depends(require_admin)):
         conn.close()
 
 
+class UserCreate(BaseModel):
+    name: str
+    username: str
+    email: str
+    password: str
+    is_admin: bool = False
+
+
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.]{3,30}$")
+
+
+def _check_identity_free(conn, username, email, exclude_id=None):
+    if not _USERNAME_RE.match((username or "").strip()):
+        raise HTTPException(status_code=400, detail=(
+            "Username must be 3-30 characters, letters, numbers, underscore "
+            "or dot only — no spaces."))
+    if "@" not in (email or "") or "." not in (email or "").split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
+    q = "SELECT id FROM users WHERE lower(username) = ?"
+    args = [(username or "").strip().lower()]
+    if exclude_id is not None:
+        q += " AND id != ?"; args.append(exclude_id)
+    if conn.execute(q, args).fetchone():
+        raise HTTPException(status_code=400, detail="Username is already taken")
+    q = "SELECT id FROM users WHERE lower(email) = ?"
+    args = [(email or "").strip().lower()]
+    if exclude_id is not None:
+        q += " AND id != ?"; args.append(exclude_id)
+    if conn.execute(q, args).fetchone():
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+
+@router.post("/users")
+def create_user(body: UserCreate, admin: dict = Depends(require_admin)):
+    """Admin creates a user account directly (full CRUD from the panel)."""
+    if len(body.password or "") < 4:
+        raise HTTPException(status_code=400, detail="Password too short")
+    if not (body.name or "").strip():
+        raise HTTPException(status_code=400, detail="Name is required")
+    conn = connect()
+    try:
+        _check_identity_free(conn, body.username, body.email)
+        cur = conn.execute(
+            """INSERT INTO users (name, username, email, password_hash, is_admin, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (body.name.strip(), body.username.strip(), body.email.strip().lower(),
+             hash_password(body.password), 1 if body.is_admin else 0, now_iso()),
+        )
+        user_id = cur.lastrowid
+        conn.commit()
+        created = row_to_dict(conn.execute(
+            "SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
+        return _user_summary(conn, created)
+    finally:
+        conn.close()
+
+
 class UserPatch(BaseModel):
     is_active: bool | None = None
     is_admin: bool | None = None
+    name: str | None = None
+    username: str | None = None
+    email: str | None = None
+    password: str | None = None
 
 
 @router.patch("/users/{user_id}")
@@ -140,6 +201,21 @@ def patch_user(user_id: int, body: UserPatch, admin: dict = Depends(require_admi
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="User not found")
+        current = row_to_dict(row)
+        if body.name is not None and body.name.strip():
+            conn.execute("UPDATE users SET name = ? WHERE id = ?",
+                         (body.name.strip(), user_id))
+        if body.username is not None or body.email is not None:
+            new_username = body.username if body.username is not None else current.get("username")
+            new_email = body.email if body.email is not None else current.get("email")
+            _check_identity_free(conn, new_username, new_email, exclude_id=user_id)
+            conn.execute("UPDATE users SET username = ?, email = ? WHERE id = ?",
+                         (new_username.strip(), new_email.strip().lower(), user_id))
+        if body.password:
+            if len(body.password) < 4:
+                raise HTTPException(status_code=400, detail="Password too short")
+            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?",
+                         (hash_password(body.password), user_id))
         if body.is_active is not None:
             conn.execute("UPDATE users SET is_active = ? WHERE id = ?",
                          (1 if body.is_active else 0, user_id))
@@ -149,6 +225,37 @@ def patch_user(user_id: int, body: UserPatch, admin: dict = Depends(require_admi
         conn.commit()
         updated = row_to_dict(conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
         return _user_summary(conn, updated)
+    finally:
+        conn.close()
+
+
+@router.delete("/users/{user_id}")
+def delete_user(user_id: int, admin: dict = Depends(require_admin)):
+    """Admin deletes a user and all of their data. Guards: an admin cannot
+    delete their own account, and the last admin cannot be deleted."""
+    if admin.get("id") == user_id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own admin account")
+    conn = connect()
+    try:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        target = row_to_dict(row)
+        if target.get("is_admin"):
+            admins = conn.execute(
+                "SELECT COUNT(*) FROM users WHERE is_admin = 1").fetchone()[0]
+            if admins <= 1:
+                raise HTTPException(status_code=400, detail="Cannot delete the last admin account")
+        # Remove everything belonging to this user, then the account itself.
+        conn.execute(
+            "DELETE FROM chat_messages WHERE thread_id IN "
+            "(SELECT id FROM chat_threads WHERE user_id = ?)", (user_id,))
+        for table in ("chat_threads", "chat_state", "profiles", "user_roadmaps",
+                      "tasks", "submissions", "progress", "activity"):
+            conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        conn.commit()
+        return {"ok": True, "deleted_user_id": user_id, "name": target.get("name")}
     finally:
         conn.close()
 
