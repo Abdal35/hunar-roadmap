@@ -334,8 +334,12 @@ def build_today(conn, user_id: int):
     roadmap = get_roadmap(conn, slug) if slug else None
     entry = find_day_entry(roadmap, day_no) if roadmap else None
     if entry is None:
-        entry = DEFAULT_DAY1
-        day_no = 1
+        # No roadmap yet (brand-new account): show NOTHING fake. No default
+        # Day 1 tasks, no pre-done day — the user starts empty and their
+        # real roadmap starts on Day 1 when they generate one.
+        return {"day": 0, "date": today_str(), "tasks": [],
+                "assignment": None, "roadmap_slug": None,
+                "day_title": None, "video": None, "links": []}
     done_map = task_done_map(conn, user_id, day_no)
     video = entry.get("video") or {}
     links = entry.get("links") or []
@@ -369,7 +373,10 @@ def _done_days_all(conn, user_id: int):
 def compute_progress(conn, user_id: int):
     slug, current_day = get_current_day(conn, user_id)
     roadmap = get_roadmap(conn, slug) if slug else None
-    total_days = roadmap["total_days"] if roadmap else 56
+    # No roadmap yet -> no fake totals. A new account is empty: 0 of 0.
+    total_days = roadmap["total_days"] if roadmap else 0
+    if not roadmap:
+        current_day = 0
     done_days = _done_days_all(conn, user_id)
     percent = round(len(done_days) / total_days * 100) if total_days else 0
 
@@ -409,8 +416,8 @@ def compute_progress(conn, user_id: int):
 
     tasks_today = task_done_map(conn, user_id, current_day)
     return {
-        "today_done": sum(1 for v in tasks_today.values() if v),
-        "today_total": 3,
+        "today_done": sum(1 for v in tasks_today.values() if v) if roadmap else 0,
+        "today_total": 3 if roadmap else 0,
         "streak": streak,
         "time_this_week_minutes": minutes_week,
         "week_days": week_days,

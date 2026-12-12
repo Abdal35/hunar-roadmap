@@ -458,10 +458,16 @@ def _info_reply(conn, user_id, profile, low):
     Returns a reply string, or None when the message is not an info request."""
     if "progress" in low:
         p = compute_progress(conn, user_id)
+        if not p["total_days"]:
+            return ("You don't have a roadmap yet, so there is no progress to show. "
+                    "Say 'build my roadmap' and I'll create one for you.")
         return (f"You're on day {p['current_day']} of {p['total_days']} — {p['percent']}% done, "
                 f"with a {p['streak']}-day streak. Keep going!")
     if "task" in low:
         t = build_today(conn, user_id)
+        if not t.get("roadmap_slug") or not t["tasks"]:
+            return ("You don't have a roadmap yet, so there are no tasks today. "
+                    "Say 'build my roadmap' and I'll create one for you.")
         done_n = sum(1 for x in t["tasks"] if x["done"])
         return (f"Today is day {t['day']}: {t['day_title']}. You have {done_n} of {len(t['tasks'])} "
                 f"tasks done. Your assignment: {t['assignment']['title']}")
