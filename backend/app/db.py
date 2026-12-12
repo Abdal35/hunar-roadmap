@@ -133,6 +133,14 @@ def init_db() -> None:
                 detail TEXT,
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                identifier TEXT NOT NULL,
+                ip TEXT NOT NULL,
+                failed_count INTEGER NOT NULL DEFAULT 0,
+                locked_until TEXT,
+                last_attempt TEXT,
+                PRIMARY KEY (identifier, ip)
+            );
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
