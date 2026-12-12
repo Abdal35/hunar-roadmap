@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api, { saveAuth } from '../api';
-import AuthLayout, { Divider, Field, GoogleButton, PasswordField, fieldInputCls, labelCls, submitBtnCls } from '../components/AuthLayout';
+import AuthLayout, { Field, PasswordField, fieldInputCls, labelCls, submitBtnCls } from '../components/AuthLayout';
 import I from '../components/icons';
 
 export default function Register() {
@@ -36,7 +36,5 @@ export default function Register() {
       {err && <p className="text-red-600 text-sm font-semibold mt-3">{err}</p>}
       <button disabled={busy} className={submitBtnCls} style={{ background: 'linear-gradient(135deg,#A78BFA,#7C3AED)' }}>{busy ? 'Creating…' : 'Create account'}</button>
     </form>
-    <Divider />
-    <GoogleButton label="Sign up with Google" onClick={() => setErr('Google sign-in is not available yet.')} />
   </AuthLayout>;
 }
