@@ -6,6 +6,7 @@ import AdminShell from './components/AdminShell';
 import ErrorBoundary from './components/ErrorBoundary';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import ForgotPassword from './pages/ForgotPassword';
 import Home from './pages/Home';
 import Roadmap from './pages/Roadmap';
 import TasksReport from './pages/TasksReport';
@@ -42,6 +43,7 @@ export default function App(){
   return <ThemeProvider><BrowserRouter><Routes>
     <Route path="/login" element={<Login/>}/>
     <Route path="/register" element={<Register/>}/>
+    <Route path="/forgot-password" element={<ForgotPassword/>}/>
     <Route path="/admin/login" element={<AdminLogin/>}/>
     {/* Home is PUBLIC: a guest lands on the welcome/chat page directly.
         Login/register is asked only when the guest tries to use a feature

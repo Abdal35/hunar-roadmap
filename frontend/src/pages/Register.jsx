@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api, { saveAuth } from '../api';
 import AuthLayout, { Field, PasswordField, fieldInputCls, labelCls, submitBtnCls } from '../components/AuthLayout';
 import I from '../components/icons';
+import GoogleSignIn from '../components/GoogleSignIn';
 
 export default function Register() {
   const nav = useNavigate(); const [name, setName] = useState(''); const [username, setUsername] = useState(''); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [confirm, setConfirm] = useState('');
@@ -36,5 +37,6 @@ export default function Register() {
       {err && <p className="text-red-600 text-sm font-semibold mt-3">{err}</p>}
       <button disabled={busy} className={submitBtnCls} style={{ background: 'linear-gradient(135deg,#A78BFA,#7C3AED)' }}>{busy ? 'Creating…' : 'Create account'}</button>
     </form>
+    <GoogleSignIn label="Sign up with Google" onError={setErr} />
   </AuthLayout>;
 }

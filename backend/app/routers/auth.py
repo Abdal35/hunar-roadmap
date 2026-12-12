@@ -175,3 +175,149 @@ def login(body: LoginIn, request: Request):
 @router.get("/me")
 def me(user: dict = Depends(get_current_user)):
     return user_public(user)
+
+
+# ---- forgot password (email verification code) + Google sign-in --------
+import hashlib
+import secrets as _secrets
+
+from .. import mailer
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    email: EmailStr
+    code: str
+    new_password: str
+
+
+class GoogleIn(BaseModel):
+    credential: str
+
+
+@router.get("/config")
+def auth_config():
+    """Public config so the login page only shows buttons that truly work."""
+    conn = connect()
+    try:
+        cfg = mailer.integrations(conn)
+        return {"google_client_id": cfg["google_client_id"],
+                "email_reset_enabled": mailer.email_configured(conn)}
+    finally:
+        conn.close()
+
+
+@router.post("/forgot-password")
+def forgot_password(body: ForgotIn):
+    email = body.email.lower()
+    conn = connect()
+    try:
+        if not mailer.email_configured(conn):
+            raise HTTPException(status_code=503, detail=(
+                "Email service is not set up yet. Please contact Customer Service."))
+        row = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if row is not None:
+            code = f"{_secrets.randbelow(1000000):06d}"
+            expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+            conn.execute(
+                """INSERT INTO password_resets (email, code_hash, expires_at, attempts, created_at)
+                   VALUES (?, ?, ?, 0, ?)
+                   ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash,
+                     expires_at=excluded.expires_at, attempts=0,
+                     created_at=excluded.created_at""",
+                (email, hashlib.sha256(code.encode()).hexdigest(), expires, now_iso()))
+            conn.commit()
+            try:
+                mailer.send_email(
+                    email, "Hunar — password reset code",
+                    f"Your Hunar password reset code is: {code}\n\n"
+                    "It is valid for 15 minutes. If you did not ask for this, "
+                    "ignore this email — your password will not change.")
+            except Exception:
+                raise HTTPException(status_code=502, detail=(
+                    "Could not send the email right now. Please try again later."))
+        # Same reply whether or not the account exists (no email probing).
+        return {"ok": True, "message": "If this email is registered, a 6-digit code has been sent to it."}
+    finally:
+        conn.close()
+
+
+@router.post("/reset-password")
+def reset_password(body: ResetIn):
+    if len(body.new_password) < 4:
+        raise HTTPException(status_code=400, detail="Password too short")
+    email = body.email.lower()
+    conn = connect()
+    try:
+        row = conn.execute("SELECT * FROM password_resets WHERE email = ?",
+                           (email,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=400, detail="No reset code found. Request a new code.")
+        if datetime.fromisoformat(row["expires_at"]) < datetime.now(timezone.utc):
+            conn.execute("DELETE FROM password_resets WHERE email = ?", (email,))
+            conn.commit()
+            raise HTTPException(status_code=400, detail="Code expired. Request a new code.")
+        if row["attempts"] >= 5:
+            conn.execute("DELETE FROM password_resets WHERE email = ?", (email,))
+            conn.commit()
+            raise HTTPException(status_code=429, detail="Too many wrong codes. Request a new code.")
+        if hashlib.sha256(body.code.strip().encode()).hexdigest() != row["code_hash"]:
+            conn.execute("UPDATE password_resets SET attempts = attempts + 1 WHERE email = ?",
+                         (email,))
+            conn.commit()
+            raise HTTPException(status_code=400, detail="Wrong code. Check your email and try again.")
+        conn.execute("UPDATE users SET password_hash = ? WHERE email = ?",
+                     (hash_password(body.new_password), email))
+        conn.execute("DELETE FROM password_resets WHERE email = ?", (email,))
+        conn.execute("DELETE FROM login_attempts WHERE identifier = ?", (email,))
+        conn.commit()
+        return {"ok": True, "message": "Password changed. You can log in now."}
+    finally:
+        conn.close()
+
+
+@router.post("/google")
+def google_login(body: GoogleIn):
+    """Real Google sign-in: verify the ID token with Google, then find or
+    create the account automatically."""
+    import httpx
+    conn = connect()
+    try:
+        client_id = mailer.integrations(conn)["google_client_id"]
+        if not client_id:
+            raise HTTPException(status_code=503, detail="Google sign-in is not set up yet.")
+        try:
+            resp = httpx.get("https://oauth2.googleapis.com/tokeninfo",
+                             params={"id_token": body.credential}, timeout=15)
+            info = resp.json()
+        except Exception:
+            raise HTTPException(status_code=502, detail="Could not verify with Google. Try again.")
+        if resp.status_code != 200 or info.get("aud") != client_id \
+                or info.get("email_verified") not in ("true", True):
+            raise HTTPException(status_code=401, detail="Google sign-in failed. Try again.")
+        email = (info.get("email") or "").lower()
+        name = (info.get("name") or email.split("@")[0]).strip()
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        if row is None:
+            base = re.sub(r"[^A-Za-z0-9_.]", "", email.split("@")[0])[:24] or "user"
+            username, n = base, 1
+            while conn.execute("SELECT id FROM users WHERE lower(username) = ?",
+                               (username.lower(),)).fetchone():
+                n += 1
+                username = f"{base}{n}"
+            cur = conn.execute(
+                "INSERT INTO users (name, username, email, password_hash, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (name, username, email, hash_password(_secrets.token_urlsafe(24)), now_iso()))
+            log_activity(conn, cur.lastrowid, "user_registered", f"New user (Google): {name}")
+            conn.commit()
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+        user = row_to_dict(row)
+        if not user.get("is_active"):
+            raise HTTPException(status_code=401, detail="Account deactivated")
+        return {"token": create_token(user), "user": user_public(user)}
+    finally:
+        conn.close()

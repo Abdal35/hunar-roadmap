@@ -25,6 +25,10 @@ export const api={
   register:(name,username,email,password)=>req('/auth/register',{...j({name,username,email,password})}),
   login:(identifier,password)=>req('/auth/login',{...j({identifier,password})}),
   me:()=>req('/auth/me'),
+  authConfig:()=>req('/auth/config'),
+  forgotPassword:(email)=>req('/auth/forgot-password',{...j({email})}),
+  resetPassword:(email,code,new_password)=>req('/auth/reset-password',{...j({email,code,new_password})}),
+  googleLogin:(credential)=>req('/auth/google',{...j({credential})}),
   getProfile:()=>req('/profile'),
   saveProfile:(fields)=>req('/profile',{...j(fields)}),
   chat:(message)=>req('/chat',{...j({message})}),
@@ -70,5 +74,8 @@ export const api={
   adminFetchProviderModels:(provider,api_key,base_url)=>req('/admin/models/fetch',{...j({provider,api_key,base_url})}),
   adminReports:(date)=>req('/admin/reports?date='+encodeURIComponent(date)),
   adminActivity:()=>req('/admin/activity'),
+  adminIntegrations:()=>req('/admin/integrations'),
+  adminSaveIntegrations:(payload)=>req('/admin/integrations',{method:'PUT',body:JSON.stringify(payload)}),
+  adminChangePassword:(current_password,new_password)=>req('/admin/change-password',{...j({current_password,new_password})}),
 };
 export default api;

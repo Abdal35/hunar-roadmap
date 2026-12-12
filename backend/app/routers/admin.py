@@ -716,3 +716,59 @@ def activity(admin: dict = Depends(require_admin)):
         return _activity_items(conn, rows)
     finally:
         conn.close()
+
+
+# ---- integrations (SMTP email + Google sign-in) + own password ---------
+from .. import mailer as _mailer
+from ..auth import verify_password as _verify_password
+
+
+class IntegrationsIn(BaseModel):
+    smtp_host: str | None = None
+    smtp_port: str | None = None
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    google_client_id: str | None = None
+
+
+@router.get("/integrations")
+def get_integrations(admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        return _mailer.integrations(conn)
+    finally:
+        conn.close()
+
+
+@router.put("/integrations")
+def put_integrations(body: IntegrationsIn, admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        _mailer.save_integrations(conn, body.model_dump())
+        return _mailer.integrations(conn)
+    finally:
+        conn.close()
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@router.post("/change-password")
+def change_own_password(body: ChangePasswordIn, admin: dict = Depends(require_admin)):
+    if len(body.new_password) < 4:
+        raise HTTPException(status_code=400, detail="Password too short")
+    conn = connect()
+    try:
+        row = conn.execute("SELECT password_hash FROM users WHERE id = ?",
+                           (admin["id"],)).fetchone()
+        if not row or not _verify_password(body.current_password, row["password_hash"]):
+            raise HTTPException(status_code=401, detail="Current password is wrong")
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?",
+                     (hash_password(body.new_password), admin["id"]))
+        conn.commit()
+        return {"ok": True, "message": "Password changed."}
+    finally:
+        conn.close()
