@@ -3,6 +3,7 @@ import { ThemeProvider } from './theme';
 import { getToken, isAdmin } from './api';
 import Shell from './components/Shell';
 import AdminShell from './components/AdminShell';
+import ErrorBoundary from './components/ErrorBoundary';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Home from './pages/Home';
@@ -19,7 +20,7 @@ import AdminProviders from './pages/admin/AdminProviders';
 import AdminReports from './pages/admin/AdminReports';
 import AdminSettings from './pages/admin/AdminSettings';
 
-function RequireAuth(){ return getToken() ? <Outlet/> : <Navigate to="/login" replace/> }
+function RequireAuth(){ return getToken() ? <ErrorBoundary><Outlet/></ErrorBoundary> : <Navigate to="/login" replace/> }
 function AdminAccessRequired(){
   return <div className="min-h-screen bg-[#EDE9FE] dark:bg-[#0A0A14] flex items-center justify-center p-6">
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-8 max-w-md w-full text-center shadow-sm">
@@ -33,7 +34,7 @@ function AdminAccessRequired(){
 function RequireAdmin(){
   if(!getToken()) return <Navigate to="/admin/login" replace/>;
   if(!isAdmin()) return <AdminAccessRequired/>;
-  return <Outlet/>;
+  return <ErrorBoundary><Outlet/></ErrorBoundary>;
 }
 function UserShell(){ return <Shell onNew={()=>window.dispatchEvent(new Event('hunar:newchat'))}/> }
 
