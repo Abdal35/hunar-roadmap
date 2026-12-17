@@ -173,6 +173,12 @@ def init_db() -> None:
                 last_error TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS search_cache (
+                topic TEXT PRIMARY KEY,
+                links_json TEXT NOT NULL DEFAULT '[]',
+                video_json TEXT NOT NULL DEFAULT 'null',
+                fetched_at TEXT NOT NULL
+            );
             INSERT OR IGNORE INTO settings (key, value) VALUES ('active_provider', 'groq');
             INSERT OR IGNORE INTO providers (slug, name, active_model) VALUES
                 ('groq', 'Groq', 'openai/gpt-oss-120b'),

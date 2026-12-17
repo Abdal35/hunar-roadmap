@@ -282,17 +282,17 @@ export default function AdminProviders() {
             <button className={btnPrimary} disabled={busy.fetch || !addPreset || !addKey.trim()} onClick={fetchModels}>{busy.fetch ? 'Fetching…' : 'Fetch models'}</button>
           </div>
           {fetched && !fetched.ok && <p className="text-[13px] font-semibold text-red-600 dark:text-red-300 mt-2">Could not fetch the model list — {fetched.error}. You can still type the model id manually below.</p>}
-          {fetched && fetched.ok && fetched.models.length === 0 && <p className="text-[13px] font-semibold text-amber-600 mt-2">The provider returned no models — type the model id manually below.</p>}
+          {fetched && fetched.ok && (fetched.models||[]).length === 0 && <p className="text-[13px] font-semibold text-amber-600 mt-2">The provider returned no models — type the model id manually below.</p>}
 
           <p className="text-[12px] font-bold text-[#5B6472] dark:text-slate-400 mt-5 mb-2">STEP 3 — Pick a model and add it</p>
-          {fetched && fetched.ok && fetched.models.length > 0 && !addManual
+          {fetched && fetched.ok && (fetched.models||[]).length > 0 && !addManual
             ? <select className={inputCls} value={addModel} onChange={(e) => { setAddModel(e.target.value); setAddName(e.target.value); }}>
-                {fetched.models.map((m) => <option key={m} value={m}>{m}</option>)}
+                {(fetched.models||[]).map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             : <input className={inputCls} placeholder="Model id, e.g. kimi-k2.6" value={addModel} onChange={(e) => { setAddModel(e.target.value); if (!addName) setAddName(e.target.value); }} />}
           <div className="flex flex-col sm:flex-row gap-2 mt-2">
             <input className={inputCls + ' flex-1'} placeholder="Display name (optional)" value={addName} onChange={(e) => setAddName(e.target.value)} />
-            {fetched && fetched.ok && fetched.models.length > 0 && <button className={btnGhost} onClick={() => setAddManual(!addManual)}>{addManual ? 'Use fetched list' : 'Type model manually'}</button>}
+            {fetched && fetched.ok && (fetched.models||[]).length > 0 && <button className={btnGhost} onClick={() => setAddManual(!addManual)}>{addManual ? 'Use fetched list' : 'Type model manually'}</button>}
           </div>
           <button className={btnPrimary + ' mt-3'} disabled={busy.add || !addPreset || !addModel.trim() || !addKey.trim()} onClick={addCustom}>{busy.add ? 'Adding…' : 'Add model'}</button>
         </>}

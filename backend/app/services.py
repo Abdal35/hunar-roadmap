@@ -8,6 +8,7 @@ from .db import (get_profile_row, get_roadmap, get_user_roadmap_slug, jdumps, jl
 from .groq import (_weeks_from_duration, build_template_roadmap, distinct_day,
                    resource_for_goal, slugify)
 from .llm import ProviderAuthError, generate_roadmap_via_llm, llm_available
+from .search import enrich_roadmap_links
 
 
 def normalize_goal(goal: str) -> str:
@@ -254,6 +255,7 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str):
         base = matches[0][0]
         base_data = get_roadmap(conn, base["slug"])
         data = customize_roadmap_for_profile(base_data, profile)
+        await enrich_roadmap_links(conn, data, goal)
         save_roadmap_row(conn, data, 1, f"user:{user_id}")
         attach_roadmap(conn, user_id, data["slug"])
         log_activity(conn, user_id, "roadmap_generated",
@@ -271,6 +273,7 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str):
         except Exception:
             data = None
         if data:
+            await enrich_roadmap_links(conn, data, goal)
             save_roadmap_row(conn, data, 1, f"user:{user_id}")
             attach_roadmap(conn, user_id, data["slug"])
             log_activity(conn, user_id, "roadmap_generated",
@@ -281,6 +284,7 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str):
     # No match and (no provider key, or the provider failed): honest
     # labelled template.
     data = build_template_roadmap(goal, level, duration)
+    await enrich_roadmap_links(conn, data, goal)
     save_roadmap_row(conn, data, 0, f"user:{user_id}")
     attach_roadmap(conn, user_id, data["slug"])
     log_activity(conn, user_id, "roadmap_generated",

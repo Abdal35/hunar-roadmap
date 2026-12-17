@@ -36,6 +36,9 @@ def integrations(conn):
         "smtp_from": _get(conn, "smtp_from"),
         "smtp_password_set": bool(decrypt_key(pw_enc) or os.environ.get("SMTP_PASSWORD")),
         "google_client_id": _get(conn, "google_client_id"),
+        "tavily_key_set": bool(
+            decrypt_key(get_setting(conn, "tavily_api_key_enc", "") or "")
+            or os.environ.get("TAVILY_API_KEY")),
     }
 
 
@@ -46,6 +49,10 @@ def save_integrations(conn, data: dict):
     # Password rule: only overwrite when a new one is actually entered.
     if data.get("smtp_password"):
         set_setting(conn, "smtp_password_enc", encrypt_key(data["smtp_password"]))
+    # Same keys rule for Tavily: blank keeps the saved key.
+    if data.get("tavily_api_key"):
+        set_setting(conn, "tavily_api_key_enc",
+                    encrypt_key(data["tavily_api_key"].strip()))
     conn.commit()
 
 

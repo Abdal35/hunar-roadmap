@@ -8,8 +8,8 @@ export default function AdminSettings(){
   const [integ,setInteg]=useState(null); const [imsg,setImsg]=useState('');
   useEffect(()=>{ api.adminIntegrations().then(setInteg).catch(()=>{}) },[]);
   const saveInteg=async(e)=>{ e.preventDefault(); setImsg('');
-    try{ const d=await api.adminSaveIntegrations(integ); setInteg({...d,smtp_password:''});
-      setImsg('Saved. Email reset and Google sign-in use these settings now.'); }
+    try{ const d=await api.adminSaveIntegrations(integ); setInteg({...d,smtp_password:'',tavily_api_key:''});
+      setImsg('Saved. Email reset, Google sign-in and live search use these settings now.'); }
     catch(e2){ setImsg(e2.message||'Save failed') } };
   const changePw=async(e)=>{ e.preventDefault();
     if(pw.next!==pw.confirm){ setMsg('New passwords do not match.'); return }
@@ -40,6 +40,17 @@ export default function AdminSettings(){
           placeholder={integ.smtp_password_set?'Email app password (saved — blank keeps it)':'Email app password'}
           className="w-full border border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#0A0A14] rounded-xl px-4 py-3 text-sm"/>
         <button className="bg-[#7C3AED] text-white font-bold px-6 py-3 rounded-full text-sm">Save settings</button>
+      </form>
+      {imsg && <p className="text-emerald-600 text-sm font-semibold mt-3">{imsg}</p>}
+    </div>}
+    {integ && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 mt-4 shadow-sm">
+      <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">LIVE SEARCH (TAVILY)</h2>
+      <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-1">Roadmap days get real, exact-topic links and videos from live web search. Get a free key at tavily.com. Status: <b className="text-[#1E1B4B] dark:text-slate-100">{integ.tavily_key_set?'Configured':'Not configured'}</b>. Leave blank to keep the saved key.</p>
+      <form onSubmit={saveInteg} className="mt-3 space-y-3">
+        <input type="password" autoComplete="new-password" value={integ.tavily_api_key||''} onChange={e=>setInteg({...integ,tavily_api_key:e.target.value})}
+          placeholder={integ.tavily_key_set?'Tavily API Key (saved — blank keeps it)':'Tavily API Key (tvly-...)'}
+          className="w-full border border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#0A0A14] rounded-xl px-4 py-3 text-sm"/>
+        <button className="bg-[#7C3AED] text-white font-bold px-6 py-3 rounded-full text-sm">Save Tavily key</button>
       </form>
       {imsg && <p className="text-emerald-600 text-sm font-semibold mt-3">{imsg}</p>}
     </div>}

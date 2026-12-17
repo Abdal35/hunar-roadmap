@@ -730,6 +730,7 @@ class IntegrationsIn(BaseModel):
     smtp_password: str | None = None
     smtp_from: str | None = None
     google_client_id: str | None = None
+    tavily_api_key: str | None = None
 
 
 @router.get("/integrations")
