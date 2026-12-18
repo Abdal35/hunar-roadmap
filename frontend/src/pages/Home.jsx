@@ -8,7 +8,7 @@ const ROTATING=['Building your day-by-day plan…','Picking the best videos for 
 // Anything else gets a plain "typing" indicator while it waits.
 const ROADMAP_REQ=/(build|create|make|generate)\s+(my\s+|a\s+|the\s+)?roadmap|roadmap\s+banao|banao\s+roadmap|new roadmap|another roadmap/i;
 const isRoadmapRequest=(t)=>ROADMAP_REQ.test(t||'');
-const SUGGESTIONS=['Become a Web Developer','Learn Python in 3 months','Data Analyst roadmap','UI/UX Designer'];
+const SUGGESTIONS=[{label:'Web Developer',prompt:'Become a Web Developer',icon:'code'},{label:'Python in 3 months',prompt:'Learn Python in 3 months',icon:'library'},{label:'Data Analyst',prompt:'Data Analyst roadmap',icon:'reports'},{label:'UI/UX Designer',prompt:'UI/UX Designer roadmap',icon:'palette'}];
 const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 // The thread the user was last chatting in, so returning to Home restores
 // THAT thread — not just the most recent one.
@@ -156,19 +156,19 @@ export default function Home(){
   useEffect(()=>{ const h=()=>{ startNew(); }; window.addEventListener('hunar:newchat',h); return ()=>window.removeEventListener('hunar:newchat',h) },[]);
   useEffect(()=>{ const h=()=>openHistory(); window.addEventListener('hunar:history',h); return ()=>window.removeEventListener('hunar:history',h) },[]);
 
-  return <div className="relative w-full max-w-[780px] mx-auto px-4 md:px-6 flex flex-col min-h-full">
+  return <div className={"relative w-full max-w-[940px] mx-auto px-4 md:px-6 flex flex-col min-h-full "+(!chatting?'justify-center':'')}>
     {!chatting ? <>
-      <div className="text-center pt-7 md:pt-[30px] pb-1">
+      <div className="text-center pb-1">
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-3.5"/>
         <div className="w-16 h-1 rounded-full mx-auto mb-2.5" style={{background:'linear-gradient(90deg,#7C3AED,#A78BFA)'}}/>
         <h1 className="text-[26px] md:text-[30px] font-extrabold tracking-tight">{isGuest ? <>WELCOME TO <span className="text-[#7C3AED] dark:text-[#8B5CF6]">HUNAR</span></> : <>WELCOME BACK, <span className="text-[#7C3AED] dark:text-[#8B5CF6]">{name.toUpperCase()}</span></>}</h1>
-        <p className="text-[#5B6472] dark:text-slate-400 text-[15px] mt-1.5">What is your goal today?</p>
-        <p className="text-[#5B6472] dark:text-slate-400 text-sm mt-1">Tell me your goal. I will build your personal roadmap — day by day.</p>
+        <p className="text-[#1E1B4B] dark:text-slate-100 text-[19px] md:text-[21px] font-semibold mt-2.5">What is your goal today?</p>
+        <p className="text-[#5B6472] dark:text-slate-400 text-[13.5px] mt-1">Tell me your goal. I will build your personal roadmap — day by day.</p>
         {isGuest && <p className="text-sm mt-2.5"><button onClick={()=>nav('/login')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">Log in</button><span className="text-[#5B6472] dark:text-slate-400"> or </span><button onClick={()=>nav('/register')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">sign up — it's free</button><span className="text-[#5B6472] dark:text-slate-400"> to start chatting.</span></p>}
       </div>
       {/* Suggested prompts — only before the first chat message */}
-      <div className="flex gap-2 flex-wrap justify-center pt-5 pb-3">
-        {SUGGESTIONS.map(sg=><button key={sg} onClick={()=>send(sg)} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-4 py-2.5 text-[13.5px] font-semibold text-[#1E1B4B] dark:text-slate-100 shadow-sm hover:border-[#7C3AED] transition">{sg}</button>)}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 w-full pt-6 pb-4">
+        {SUGGESTIONS.map(sg=><button key={sg.label} onClick={()=>send(sg.prompt)} className="flex items-center justify-center gap-1.5 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-2 py-3 text-[11.5px] md:text-[12.5px] font-semibold text-[#1E1B4B] dark:text-slate-100 shadow-sm hover:border-[#7C3AED] hover:shadow transition whitespace-nowrap overflow-hidden"><span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I[sg.icon]({width:16,height:16})}</span><span className="truncate">{sg.label}</span></button>)}
       </div>
     </> : <>
       {/* Chatting state */}
@@ -208,10 +208,10 @@ export default function Home(){
       </div>
     </>}
     {/* Input pinned at bottom */}
-    <form onSubmit={e=>{e.preventDefault(); send()}} className="sticky bottom-0 pt-2 pb-4 md:pb-5 bg-[#EDE9FE] dark:bg-[#0A0A14]">
+    <form onSubmit={e=>{e.preventDefault(); send()}} className={chatting?"sticky bottom-0 pt-2 pb-4 md:pb-5 bg-[#EDE9FE] dark:bg-[#0A0A14]":"pt-1 pb-6"}>
       <div className="flex items-center gap-1.5 md:gap-2 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full pl-1.5 pr-1.5 py-1.5 shadow-sm">
         <div className="relative shrink-0">
-          <button type="button" onClick={()=>setPlusOpen(!plusOpen)} title="New chat or upload" aria-label="New chat or upload" className="w-10 h-10 rounded-full border border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-300 flex items-center justify-center hover:border-[#7C3AED]">{I.plus({width:19,height:19})}</button>
+          <button type="button" onClick={()=>setPlusOpen(!plusOpen)} title="New chat or upload" aria-label="New chat or upload" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.plus({width:21,height:21})}</button>
           {plusOpen && <div className="absolute bottom-[48px] left-0 w-[210px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">
             <button type="button" onClick={()=>{setPlusOpen(false); startNew();}} className="w-full flex items-center gap-2.5 text-left text-[14px] font-semibold px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">{I.plus({width:17,height:17})}New chat</button>
             <button type="button" onClick={()=>fileRef.current?.click()} className="w-full flex items-center gap-2.5 text-left text-[14px] font-semibold px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">{I.upload({width:17,height:17})}Upload file</button>
@@ -219,7 +219,7 @@ export default function Home(){
           <input ref={fileRef} type="file" className="hidden" onChange={e=>{ onUpload(e.target.files?.[0]); e.target.value=''; }}/>
         </div>
         <input value={input} onChange={e=>setInput(e.target.value)} placeholder="Tell me your goal..." className="flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[15px] outline-none"/>
-        <button type="button" onClick={toggleMic} title="Voice input" aria-label="Voice input" className={"w-10 h-10 rounded-full flex items-center justify-center shrink-0 "+(listening?'bg-red-600 text-white animate-pulse':'text-[#5B6472] dark:text-slate-300 hover:text-[#7C3AED]')}>{I.mic({width:19,height:19})}</button>
+        <button type="button" onClick={toggleMic} title="Voice input" aria-label="Voice input" className={"w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition "+(listening?'bg-red-600 text-white animate-pulse':'bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 hover:bg-[#DDD6FE]')}>{I.mic({width:21,height:21})}</button>
                 <button disabled={generating} aria-label="Send" className="w-11 h-11 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0 shadow disabled:opacity-60">{I.send({width:19,height:19})}</button>
       </div>
       {listening && <p className="text-center text-[13px] font-semibold text-red-600 mt-2">Listening… speak now (Urdu or English)</p>}
