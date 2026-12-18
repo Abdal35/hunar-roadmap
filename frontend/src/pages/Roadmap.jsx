@@ -4,6 +4,29 @@ import api from '../api';
 import { allDays } from '../data';
 import I from '../components/icons';
 
+
+function SubmitAssignment({day,onSubmit}){
+  const [link,setLink]=useState(''); const [busy,setBusy]=useState(false); const [note,setNote]=useState('');
+  const sendFile=async(f)=>{ if(!f) return; setBusy(true); setNote('');
+    try{ const fd=new FormData(); fd.append('file',f); await onSubmit(day,fd); setNote('Submitted: '+f.name) }
+    catch{ setNote('Could not submit — please try again.') } setBusy(false) };
+  const sendLink=async()=>{ const v=link.trim(); if(!v) return; setBusy(true); setNote('');
+    try{ await onSubmit(day,{link:v}); setNote('Link submitted.'); setLink('') }
+    catch{ setNote('Could not submit — please try again.') } setBusy(false) };
+  return <div className="mt-3">
+    <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">SUBMIT ASSIGNMENT</p>
+    <div className="flex gap-2 mt-2 flex-wrap">
+      <label className="flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] px-3 py-2 rounded-full cursor-pointer">{I.upload({width:14,height:14})} Upload file<input type="file" accept=".pdf,.xls,.xlsx,.doc,.docx" className="hidden" disabled={busy} onChange={e=>sendFile(e.target.files?.[0])}/></label>
+      <label className="flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] px-3 py-2 rounded-full cursor-pointer">{I.image({width:14,height:14})} Share picture<input type="file" accept="image/*" className="hidden" disabled={busy} onChange={e=>sendFile(e.target.files?.[0])}/></label>
+    </div>
+    <div className="flex gap-2 mt-2">
+      <input value={link} onChange={e=>setLink(e.target.value)} placeholder="Paste assignment link (Drive, GitHub…)" className="flex-1 min-w-0 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-3.5 py-2 text-sm"/>
+      <button onClick={sendLink} disabled={busy||!link.trim()} className="shrink-0 bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full disabled:opacity-50">{busy?'Sending…':'Submit link'}</button>
+    </div>
+    {note && <p className="text-[13px] font-semibold text-green-600 mt-2">{note}</p>}
+  </div>
+}
+
 export default function Roadmap(){
   const [roadmap,setRoadmap]=useState(null); const [loading,setLoading]=useState(true);
   const [loadError,setLoadError]=useState(false);
@@ -12,10 +35,10 @@ export default function Roadmap(){
   // offline cache of what the backend already confirmed.
   const [done,setDone]=useState(()=>{ try{ const raw=localStorage.getItem('hunar-done-days'); return raw?JSON.parse(raw):[] }catch{ return [] } });
   const [currentDay,setCurrentDay]=useState(1);
-  const [openDay,setOpenDay]=useState(1); const [mobileDay,setMobileDay]=useState(null);
+  const [openDay,setOpenDay]=useState(null);
   const [msg,setMsg]=useState('');
   useEffect(()=>{ api.getRoadmap().then(d=>{ setRoadmap(d.roadmap||null); setLoading(false) }).catch(()=>{ setLoadError(true); setLoading(false) });
-    api.getProgress().then(p=>{ if(Array.isArray(p.days_done)) { setDone(p.days_done); try{ localStorage.setItem('hunar-done-days',JSON.stringify(p.days_done)) }catch{} } if(p.current_day){ setCurrentDay(p.current_day); setOpenDay(p.current_day) } }).catch(()=>{}) },[]);
+    api.getProgress().then(p=>{ if(Array.isArray(p.days_done)) { setDone(p.days_done); try{ localStorage.setItem('hunar-done-days',JSON.stringify(p.days_done)) }catch{} } if(p.current_day){ setCurrentDay(p.current_day) } }).catch(()=>{}) },[]);
   if(loading) return <div className="p-8 text-center text-[#5B6472]">Loading your roadmap…</div>;
   if(loadError) return <div className="max-w-[780px] mx-auto px-5 py-16 text-center">
     <h1 className="text-2xl font-extrabold">Could not load your roadmap</h1>
@@ -33,6 +56,9 @@ export default function Roadmap(){
     try{ await api.markDone(day) }catch{ /* offline: local only */ }
     if(!done.includes(day)){ const n=[...done,day]; setDone(n); localStorage.setItem('hunar-done-days',JSON.stringify(n)); setMsg('Day '+day+' marked as done — nice work!') }
   };
+  const toggleDay=(day)=>{ const next=openDay===day?null:day; setOpenDay(next);
+    if(next) setTimeout(()=>document.getElementById('day-'+next)?.scrollIntoView({behavior:'smooth',block:'start'}),60) };
+  const submitAssignment=async(day,payload)=>{ await api.submitTask(day,payload); setMsg('Day '+day+' assignment submitted — nice work!') };
   const DayDetail=({d,weekTitle})=>(
     <div className="mt-3 bg-[#F5F3FF] dark:bg-white/5 rounded-xl p-4 text-left">
       <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">WHAT YOU'LL LEARN</p>
@@ -41,39 +67,24 @@ export default function Roadmap(){
         <a href={d.video.url} target="_blank" rel="noreferrer" className="flex items-center gap-3 mt-1.5 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-xl p-3">
           <span className="w-9 h-9 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0">{I.play({width:14,height:14})}</span>
           <span className="flex-1 min-w-0"><b className="block text-sm truncate">{d.video.title}</b><span className="text-xs text-[#5B6472] dark:text-slate-400">{d.video.source} · YouTube · {d.video.duration} · Free</span></span><span className="text-[#7C3AED] text-sm font-bold">Watch</span></a></>}
-      <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-4">READ &amp; LINKS</p>
+      <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-4">STUDY RESOURCES</p>
       <div className="mt-1.5 space-y-1.5">{(d.links||[]).map((l,i)=><a key={i} href={l.url} target="_blank" rel="noreferrer" className="flex justify-between bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3.5 py-2.5 text-sm font-semibold">{l.label}<span className="text-[#7C3AED]">Open ↗</span></a>)}</div>
       <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-4">ASSIGNMENT</p>
       <p className="text-sm mt-1">{d.assignment}</p>
-      <div className="flex gap-2 mt-3 flex-wrap">
-        <label className="flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] px-3 py-2 rounded-full cursor-pointer">{I.upload({width:14,height:14})} Upload file<input type="file" className="hidden"/></label>
-        <label className="flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] px-3 py-2 rounded-full cursor-pointer">{I.image({width:14,height:14})} Share picture<input type="file" accept="image/*" className="hidden"/></label>
-      </div>
+      <SubmitAssignment day={d.day} onSubmit={submitAssignment}/>
       <button onClick={()=>markDone(d.day)} disabled={done.includes(d.day)} className="w-full mt-3 bg-[#7C3AED] text-white font-bold py-3 rounded-full text-sm disabled:opacity-60">{done.includes(d.day)?'✓ Day '+d.day+' done':'I finished Day '+d.day+' — mark as done'}</button>
     </div>);
 
-  // Mobile dedicated day screen (390x844)
-  if(mobileDay){
-    const d=days.find(x=>x.day===mobileDay) || days[0];
-    return <div className="md:hidden min-h-full bg-[#EDE9FE] dark:bg-[#0A0A14] px-4 py-4">
-      <button onClick={()=>setMobileDay(null)} className="flex items-center gap-2 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-4 py-2 text-sm font-bold shadow-sm">{I.arrowLeft({width:16,height:16})} Back to roadmap</button>
-      <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-5">DAY {d.day} · WEEK {d.week} · {d.day===currentDay?'TODAY':done.includes(d.day)?'DONE':'UPCOMING'}</p>
-      <h1 className="text-[22px] font-extrabold mt-1 leading-tight">{d.title}</h1>
-      <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">{roadmap.title} · Week {d.week} — {d.weekTitle} · Day {d.day} of {total} · {pct}% done</p>
-      <DayDetail d={d}/>
+  return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-4 md:py-6">
+    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
+      <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
+      <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Your Roadmap</h1>
+        <p className="text-xs md:text-[13px] text-[#5B6472] dark:text-slate-400 truncate">{[roadmap.title, roadmap.duration, total+' days', roadmap.level].filter(Boolean).join(' · ')}</p></div>
+      <div className="flex items-center gap-2 shrink-0"><div className="w-24 md:w-40 h-[7px] rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden"><i className="block h-full bg-[#7C3AED]" style={{width:pct+'%'}}/></div><span className="text-xs md:text-sm font-bold whitespace-nowrap">{pct}% · {doneCount}/{total}</span></div>
+      <button onClick={()=>toggleDay(currentDay)} className="shrink-0 bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Continue Day {currentDay} →</button>
+      {msg && <p className="w-full text-green-600 text-sm font-semibold">{msg}</p>}
     </div>
-  }
-
-  return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 py-5 md:py-6">
-    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 shadow-sm">
-      <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">MY LEARNING PATH</p>
-      <h1 className="text-[26px] font-extrabold mt-1">Your Roadmap</h1>
-      <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">{[roadmap.title, roadmap.duration, total+' days', roadmap.level].filter(Boolean).join(' · ')}</p>
-      <div className="flex items-center gap-3 mt-3"><div className="flex-1 h-[7px] rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden"><i className="block h-full bg-[#7C3AED]" style={{width:pct+'%'}}/></div><span className="text-sm font-bold">{pct}% done · {doneCount} of {total} days</span></div>
-      <div className="flex items-center justify-between mt-3"><span className="text-sm text-[#5B6472] dark:text-slate-400">Continue Day {currentDay}</span><button onClick={()=>setMobileDay(currentDay)} className="md:hidden bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Open Day {currentDay} →</button><Link to="/tasks" className="hidden md:inline-block bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Continue Day {currentDay} →</Link></div>
-      {msg && <p className="text-green-600 text-sm font-semibold mt-2">{msg}</p>}
-    </div>
-    <div className="flex gap-2 mt-5 overflow-x-auto pb-1">{Array.from({length:8},(_,i)=>i+1).map(w=><button key={w} onClick={()=>{ const el=document.getElementById('week-'+w); el?.scrollIntoView({behavior:'smooth'}) }} className={"shrink-0 px-3.5 py-2 rounded-full text-[13px] font-bold border "+(w===1?'bg-[#7C3AED] text-white border-[#7C3AED]':'bg-white dark:bg-[#151522] border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-300')}>W{w}</button>)}</div>
+    <div className="flex gap-2 mt-5 overflow-x-auto pb-1">{(roadmap.months||[]).flatMap(m=>m.weeks.map(w=>w.week)).map(w=><button key={w} onClick={()=>{ const el=document.getElementById('week-'+w); el?.scrollIntoView({behavior:'smooth'}) }} className={"shrink-0 px-3.5 py-2 rounded-full text-[13px] font-bold border "+(w===Math.ceil(currentDay/7)?'bg-[#7C3AED] text-white border-[#7C3AED]':'bg-white dark:bg-[#151522] border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-300')}>W{w}</button>)}</div>
     <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-3 mb-4">Tap any day to see its video, links &amp; assignment.</p>
     {(roadmap.months||[]).map((m,mi)=><div key={mi} className="mb-6">
       <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mb-3">{m.title}</p>
@@ -84,13 +95,13 @@ export default function Roadmap(){
           <div className="flex items-start justify-between gap-2"><div><h3 className="font-bold">Week {w.week} — {w.title}</h3><p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-0.5">{w.description ? w.description+' · ' : ''}{w.days.length} days</p></div><span className="text-xs font-bold text-[#7C3AED] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1 whitespace-nowrap">{w.days.filter(d=>done.includes(d.day)).length} of {w.days.length} done</span></div>
           <div className="mt-3 space-y-2">{w.days.map(d=>{
             const isDone=done.includes(d.day), isToday=d.day===currentDay;
-            return <div key={d.day}>
-              <button onClick={()=>{ if(window.innerWidth<=700){ setMobileDay(d.day) } else setOpenDay(openDay===d.day?null:d.day) }} className={"w-full flex items-center gap-3 text-left rounded-xl px-3 py-2.5 border "+(isToday?'border-[#7C3AED] bg-[#F5F3FF] dark:bg-[#2E1065]/40':'border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#151522]')}>
+            return <div key={d.day} id={'day-'+d.day} className="scroll-mt-4">
+              <button onClick={()=>toggleDay(d.day)} className={"w-full flex items-center gap-3 text-left rounded-xl px-3 py-2.5 border "+(isToday?'border-[#7C3AED] bg-[#F5F3FF] dark:bg-[#2E1065]/40':'border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#151522]')}>
                 <span className={"w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 "+(isDone?'bg-[#7C3AED] text-white':isToday?'border-2 border-[#7C3AED] text-[#7C3AED]':'border border-[#DDD6FE] dark:border-[#262640] text-[#5B6472]')}>{isDone?'✓':''}</span>
                 <span className="flex-1 min-w-0"><b className="block text-sm truncate">Day {d.day} — {d.title}</b><span className="text-xs text-[#5B6472] dark:text-slate-400">{isDone?'Done':isToday?'Today':'Day '+d.day}</span></span>
                 <span className="text-[#7C3AED] text-sm">{openDay===d.day?'▾':'▸'}</span>
               </button>
-              {openDay===d.day && <div className="hidden md:block"><DayDetail d={d}/></div>}
+              {openDay===d.day && <DayDetail d={d}/>}
             </div>})}</div>
         </div>
       </div>)}
