@@ -259,7 +259,7 @@ export default function Home(){
           <input ref={picRef} type="file" accept="image/*" className="hidden" onChange={e=>{ onUpload(e.target.files?.[0]); e.target.value=''; }}/>
           <input ref={fileRef} type="file" className="hidden" onChange={e=>{ onUpload(e.target.files?.[0]); e.target.value=''; }}/>
         </div>
-        <input value={input} onChange={e=>setInput(e.target.value)} placeholder="Tell me your goal..." className="flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[15px] outline-none"/>
+        <input value={input} onChange={e=>setInput(e.target.value)} placeholder="Tell me your goal..." className="chat-input flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[15px] outline-none border-none shadow-none focus:ring-0"/>
         <div className="relative shrink-0" ref={modelRef}>
           <button type="button" onClick={()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setModelOpen(!modelOpen); setPlusOpen(false); }} title="Switch model" aria-label="Switch model" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.sparkles({width:20,height:20})}</button>
           {modelOpen && <div className="absolute bottom-[52px] right-0 w-[min(270px,80vw)] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">

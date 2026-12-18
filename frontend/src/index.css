@@ -7,3 +7,4 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#C4B5FD;border-radius:99px}.dark ::-webkit-scrollbar-thumb{background:#3b3b5e}
 input,textarea,select{outline:none}
 input:focus,textarea:focus,select:focus{border-color:#7C3AED!important;box-shadow:0 0 0 3px rgba(124,58,237,.15)}
+.chat-input,.chat-input:focus{border:none!important;box-shadow:none!important;outline:none!important;background:transparent!important}
