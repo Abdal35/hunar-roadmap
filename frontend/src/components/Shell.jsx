@@ -49,7 +49,7 @@ function CSBlock(){
 // backdrop closes it. Only the three contact rows — no fake text, and
 // the contact values themselves are never displayed.
 function CSDrawer({onClose}){
-  const row=(bg,icon,label,hint,href)=>(<a key={label} href={href} target="_blank" rel="noreferrer" className="flex items-center gap-3 px-3.5 py-3.5 rounded-2xl border border-[#EDE9FE] dark:border-[#262640] hover:border-[#7C3AED] hover:bg-[#EDE9FE]/50 dark:hover:bg-white/10 transition">
+  const row=(bg,icon,label,hint,href)=>(<a key={label} href={href} target="_blank" rel="noreferrer" className="flex items-center gap-3 px-3.5 py-3.5 rounded-2xl bg-white dark:bg-[#1B1B2E] border border-white dark:border-[#262640] hover:border-[#7C3AED] shadow-sm dark:hover:bg-white/10 transition">
     <span className={"w-11 h-11 rounded-full text-white flex items-center justify-center shrink-0 "+bg}>{icon}</span>
     <span className="flex-1 min-w-0">
       <span className="block text-[15px] font-bold text-[#1E1B4B] dark:text-slate-100">{label}</span>
@@ -59,7 +59,7 @@ function CSDrawer({onClose}){
   </a>);
   return <>
     <div className="fixed inset-0 bg-black/40 z-40" onClick={onClose}/>
-    <div className="fixed right-0 top-0 bottom-0 w-[min(340px,88vw)] bg-white dark:bg-[#151522] z-50 shadow-2xl rounded-l-[24px] p-5 overflow-y-auto">
+    <div className="fixed right-0 top-0 bottom-0 w-[min(340px,88vw)] bg-[#E0D9F7] dark:bg-[#151522] z-50 shadow-2xl rounded-l-[28px] p-5 overflow-y-auto">
       <div className="flex items-center gap-3 mb-5">
         <span className="w-11 h-11 rounded-2xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.headset({width:22,height:22})}</span>
         <h2 className="flex-1 text-lg font-extrabold text-[#1E1B4B] dark:text-slate-100">Customer Service</h2>
@@ -94,8 +94,8 @@ export default function Shell({showNew, onNew}){
       <header className="md:hidden flex items-center justify-center relative px-4 py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-b border-[#DDD6FE] dark:border-[#262640] shrink-0">
         <button aria-label="Menu" onClick={()=>setDrawer(true)} className="absolute left-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.menu({})}</button>
         <span className="flex items-center gap-2 font-extrabold text-[17px]"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 object-contain"/>Hunar</span>
-        <button aria-label="Customer Service" onClick={()=>setCsOpen(true)} className="absolute right-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.headset({width:22,height:22})}</button>
       </header>
+      <ReminderPopup/>
       <main className="flex-1 min-h-0 overflow-y-auto pb-[78px] md:pb-0"><Outlet/></main>
       {/* Mobile bottom bar */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 h-16 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-t border-[#DDD6FE] dark:border-[#262640] flex items-center justify-around z-20">
@@ -117,7 +117,6 @@ export default function Shell({showNew, onNew}){
       </div>
     </>}
     {csOpen && <CSDrawer onClose={()=>setCsOpen(false)}/>}
-    <ReminderPopup/>
   </div>
 }
 export { CSBlock };
