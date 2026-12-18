@@ -34,6 +34,7 @@ from ..db import (add_message, connect, create_thread, delete_thread,
                   upsert_profile)
 from ..duration import extract_duration
 from ..llm import llm_available, llm_chat
+from ..providers import list_chat_models
 from ..services import build_today, compute_progress, generate_roadmap_for_user
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -101,6 +102,9 @@ QUESTION_OPENERS = (
 
 class ChatIn(BaseModel):
     message: str
+    # Model chosen in the chat model-switcher (provider id). Optional:
+    # absent means the Admin Panel's active provider.
+    provider_id: str | None = None
 
 
 def _split_list(text: str):
@@ -392,13 +396,13 @@ def _canned_reply(profile, msg):
             "or say 'build my roadmap' when you're ready.")
 
 
-async def _chat_reply(conn, profile, msg):
+async def _chat_reply(conn, profile, msg, provider_id=None):
     """One short LLM reply for a general question (the fast path: a single
     short call, never a multi-step roadmap call). Returns None when no
     provider is available or the call fails — the caller falls back to a
     canned reply. Never starts a roadmap."""
     try:
-        if not llm_available(conn):
+        if not llm_available(conn, provider_id):
             return None
     except Exception:
         return None
@@ -417,7 +421,7 @@ async def _chat_reply(conn, profile, msg):
         text, _, _, _ = await llm_chat(
             conn,
             [{"role": "system", "content": system}, {"role": "user", "content": msg}],
-            timeout=30.0,
+            timeout=30.0, provider_id=provider_id,
         )
         return (text or "").strip() or None
     except Exception:
@@ -506,7 +510,7 @@ def _roadmap_done_reply(status, roadmap, profile):
             "engaging_questions": _engaging_questions(profile)}
 
 
-async def _run_turn(conn, user_id, msg, user):
+async def _run_turn(conn, user_id, msg, user, provider_id=None):
     """One state-machine turn. Returns the reply dict (same shape as the
     old POST /api/chat endpoint). Does not touch threads; the caller saves
     the turn to a thread."""
@@ -568,7 +572,7 @@ async def _run_turn(conn, user_id, msg, user):
         # Timeframe stated in this very message wins ("3 months ka
         # roadmap bana do", "make my roadmap in six weeks").
         status, roadmap = await generate_roadmap_for_user(
-            conn, user_id, goal, duration=extract_duration(msg))
+            conn, user_id, goal, duration=extract_duration(msg), provider_id=provider_id)
         _set_state(conn, user_id, "done", FIELD_ORDER)
         return _roadmap_done_reply(status, roadmap, profile)
 
@@ -594,7 +598,7 @@ async def _run_turn(conn, user_id, msg, user):
         # A general question as the first message gets an answer, then the
         # profile flow starts (the goal question is asked right after).
         if _looks_like_question(msg):
-            ans = await _chat_reply(conn, profile, msg)
+            ans = await _chat_reply(conn, profile, msg, provider_id)
             reply = (ans or _canned_reply(profile, msg))
             _set_state(conn, user_id, "profile_q", [])
             return {"reply": f"{reply} Now, {QUESTION_MAP['goal']}",
@@ -626,7 +630,7 @@ async def _run_turn(conn, user_id, msg, user):
             return {"reply": f"Hi! {QUESTION_MAP[nxt]}", "stage": "profile_q",
                     "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
         if _looks_like_question(msg):
-            ans = await _chat_reply(conn, profile, msg)
+            ans = await _chat_reply(conn, profile, msg, provider_id)
             reply = (ans or _canned_reply(profile, msg)) + f" {QUESTION_MAP[nxt]}"
             return {"reply": reply, "stage": "profile_q",
                     "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
@@ -647,7 +651,7 @@ async def _run_turn(conn, user_id, msg, user):
     # ---- profile_ready: "yes" -> build the roadmap ----------------------
     if stage == "profile_ready":
         if low.strip() in CONFIRM_YES:
-            status, roadmap = await generate_roadmap_for_user(conn, user_id, profile.get("goal"))
+            status, roadmap = await generate_roadmap_for_user(conn, user_id, profile.get("goal"), provider_id=provider_id)
             _set_state(conn, user_id, "done", FIELD_ORDER)
             return _roadmap_done_reply(status, roadmap, profile)
 
@@ -658,7 +662,7 @@ async def _run_turn(conn, user_id, msg, user):
                 "roadmap_slug": None, "engaging_questions": []}
 
     # ---- general question: one short LLM reply (fast), never a roadmap --
-    ans = await _chat_reply(conn, profile, msg)
+    ans = await _chat_reply(conn, profile, msg, provider_id)
     reply = ans or _canned_reply(profile, msg)
     return {"reply": reply, "stage": stage, "roadmap_ready": False,
             "roadmap_slug": None, "engaging_questions": []}
@@ -691,19 +695,42 @@ def _maybe_set_title(conn, user_id, thread_id, text):
     return title
 
 
-async def _post_to_thread(conn, user_id, thread_id, msg, user):
+async def _post_to_thread(conn, user_id, thread_id, msg, user, provider_id=None):
     """Save the user message (so it is never lost), run one turn, then save
     the agent reply with the meta the frontend needs to re-render banners
     when the thread is restored. Returns the reply dict."""
     add_message(conn, thread_id, "user", msg)
     _maybe_set_title(conn, user_id, thread_id, msg)
-    reply = await _run_turn(conn, user_id, msg, user)
+    reply = await _run_turn(conn, user_id, msg, user, provider_id)
     meta = {"stage": reply.get("stage"),
             "roadmap_ready": bool(reply.get("roadmap_ready")),
             "roadmap_slug": reply.get("roadmap_slug")}
     add_message(conn, thread_id, "agent", reply.get("reply", ""), meta)
     return reply
 
+
+
+def _valid_provider_id(conn, provider_id):
+    """Only admin-added/configured models may be chosen from chat.
+    Returns the id, or None for the active provider. Raises 400 for
+    anything not configured — never silently uses another model."""
+    if not provider_id:
+        return None
+    pid = provider_id.strip().lower()
+    if any(m["id"] == pid for m in list_chat_models(conn)):
+        return pid
+    raise HTTPException(status_code=400,
+                        detail="That model is not configured. Pick a model added in the Admin Panel.")
+
+
+@router.get("/models")
+def chat_models(user: dict = Depends(get_current_user)):
+    """Models for the chat model-switcher: only admin-added/configured."""
+    conn = connect()
+    try:
+        return {"models": list_chat_models(conn)}
+    finally:
+        conn.close()
 
 @router.post("")
 async def chat(body: ChatIn, user: dict = Depends(get_current_user)):
@@ -716,7 +743,7 @@ async def chat(body: ChatIn, user: dict = Depends(get_current_user)):
     conn = connect()
     try:
         thread = _ensure_thread(conn, user_id)
-        reply = await _post_to_thread(conn, user_id, thread["id"], msg, user)
+        reply = await _post_to_thread(conn, user_id, thread["id"], msg, user, _valid_provider_id(conn, body.provider_id))
         return {**reply, "thread_id": thread["id"]}
     finally:
         conn.close()
@@ -765,7 +792,7 @@ async def send_chat_thread_message(thread_id: int, body: ChatIn,
         thread = get_thread(conn, user_id, thread_id)
         if thread is None:
             raise HTTPException(status_code=404, detail="Thread not found")
-        reply = await _post_to_thread(conn, user_id, thread_id, msg, user)
+        reply = await _post_to_thread(conn, user_id, thread_id, msg, user, _valid_provider_id(conn, body.provider_id))
         return {**reply, "thread_id": thread_id}
     finally:
         conn.close()

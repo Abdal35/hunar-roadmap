@@ -37,6 +37,15 @@ export default function Home(){
   const [showProfileCard,setShowProfileCard]=useState(false);
   // History actions: delete (with confirmation) and rename (inline edit).
   const [plusOpen,setPlusOpen]=useState(false); const fileRef=useRef(null);
+  // Model switcher: only admin-added/configured models from the backend.
+  const [modelOpen,setModelOpen]=useState(false); const [models,setModels]=useState([]);
+  const [providerId,setProviderId]=useState(()=>{ try{ return localStorage.getItem('hunar_provider_id')||null }catch(e){ return null } });
+  const plusRef=useRef(null); const modelRef=useRef(null);
+  // Outside click closes the plus/model popups (never left stuck open).
+  useEffect(()=>{ if(!plusOpen&&!modelOpen) return; const h=(e)=>{ if(plusOpen&&plusRef.current&&!plusRef.current.contains(e.target)) setPlusOpen(false); if(modelOpen&&modelRef.current&&!modelRef.current.contains(e.target)) setModelOpen(false); }; document.addEventListener('mousedown',h); document.addEventListener('touchstart',h); return ()=>{ document.removeEventListener('mousedown',h); document.removeEventListener('touchstart',h); } },[plusOpen,modelOpen]);
+  useEffect(()=>{ if(isGuest) return; api.chatModels().then(d=>{ const list=d.models||[]; setModels(list);
+    setProviderId(prev=>{ if(prev&&list.some(m=>m.id===prev)) return prev; const act=list.find(m=>m.is_active)||list[0]; return act?act.id:null; }); }).catch(()=>{}); },[]);
+  const pickModel=(id)=>{ setProviderId(id); setModelOpen(false); try{ localStorage.setItem('hunar_provider_id',id); }catch(e){} };
   const [listening,setListening]=useState(false); const recogRef=useRef(null);
   const [deletingId,setDeletingId]=useState(null);
   const [renamingId,setRenamingId]=useState(null); const [renameValue,setRenameValue]=useState('');
@@ -92,7 +101,7 @@ export default function Home(){
     try{
       let tid=threadId;
       if(!tid){ const t=await api.createChatThread(); tid=t.id; setThreadId(tid); try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(tid)); }catch(e){} }
-      const d=await api.sendChatThreadMessage(tid,msg);
+      const d=await api.sendChatThreadMessage(tid,msg,providerId);
       const reply=d.reply||'Got it — let me build that for you.';
       setMsgs([...next,{role:'agent',text:reply,meta:{stage:d.stage,roadmap_ready:!!d.roadmap_ready,roadmap_slug:d.roadmap_slug||null}}]);
       if(d.engaging_questions?.length) setEngaging(d.engaging_questions);
@@ -210,15 +219,29 @@ export default function Home(){
     {/* Input pinned at bottom */}
     <form onSubmit={e=>{e.preventDefault(); send()}} className={chatting?"sticky bottom-0 pt-2 pb-4 md:pb-5 bg-[#EDE9FE] dark:bg-[#0A0A14]":"pt-1 pb-6"}>
       <div className="flex items-center gap-1.5 md:gap-2 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full pl-1.5 pr-1.5 py-1.5 shadow-sm">
-        <div className="relative shrink-0">
-          <button type="button" onClick={()=>setPlusOpen(!plusOpen)} title="New chat or upload" aria-label="New chat or upload" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.plus({width:21,height:21})}</button>
-          {plusOpen && <div className="absolute bottom-[48px] left-0 w-[210px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">
-            <button type="button" onClick={()=>{setPlusOpen(false); startNew();}} className="w-full flex items-center gap-2.5 text-left text-[14px] font-semibold px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">{I.plus({width:17,height:17})}New chat</button>
-            <button type="button" onClick={()=>fileRef.current?.click()} className="w-full flex items-center gap-2.5 text-left text-[14px] font-semibold px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">{I.upload({width:17,height:17})}Upload file</button>
+        <div className="relative shrink-0" ref={plusRef}>
+          <button type="button" onClick={()=>{setPlusOpen(!plusOpen); setModelOpen(false);}} title="Upload" aria-label="Upload" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.plus({width:21,height:21})}</button>
+          {plusOpen && <div className="absolute bottom-[52px] left-0 w-[230px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">
+            <button type="button" onClick={()=>{setPlusOpen(false); fileRef.current?.click();}} className="w-full flex items-center gap-3 text-left px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">
+              <span className="w-9 h-9 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.upload({width:18,height:18})}</span>
+              <span><span className="block text-[14px] font-bold">Upload file</span><span className="block text-xs text-[#5B6472] dark:text-slate-400">Add a file to this chat</span></span>
+            </button>
           </div>}
           <input ref={fileRef} type="file" className="hidden" onChange={e=>{ onUpload(e.target.files?.[0]); e.target.value=''; }}/>
         </div>
         <input value={input} onChange={e=>setInput(e.target.value)} placeholder="Tell me your goal..." className="flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[15px] outline-none"/>
+        <div className="relative shrink-0" ref={modelRef}>
+          <button type="button" onClick={()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setModelOpen(!modelOpen); setPlusOpen(false); }} title="Switch model" aria-label="Switch model" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.sparkles({width:20,height:20})}</button>
+          {modelOpen && <div className="absolute bottom-[52px] right-0 w-[250px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">
+            <p className="px-3 pt-2 pb-1.5 text-xs font-bold uppercase tracking-wide text-[#5B6472] dark:text-slate-400">Model</p>
+            {models.length===0 ? <p className="px-3 pb-2.5 text-[13px] text-[#5B6472] dark:text-slate-400">No model is configured yet. Add one in the Admin Panel.</p> :
+              models.map(m=><button key={m.id} type="button" onClick={()=>pickModel(m.id)} className={"w-full flex items-center gap-2.5 text-left px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10 "+(m.id===providerId?'bg-[#EDE9FE]/70 dark:bg-white/10':'')}>
+                <span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I.sparkles({width:17,height:17})}</span>
+                <span className="flex-1 min-w-0"><span className="block text-[14px] font-bold truncate">{m.label}</span>{m.model && <span className="block text-xs text-[#5B6472] dark:text-slate-400 truncate">{m.model}</span>}</span>
+                {m.id===providerId && <><span className="text-[11px] font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] px-2 py-0.5 rounded-full shrink-0">Active</span><span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I.check({width:17,height:17})}</span></>}
+              </button>)}
+          </div>}
+        </div>
         <button type="button" onClick={toggleMic} title="Voice input" aria-label="Voice input" className={"w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition "+(listening?'bg-red-600 text-white animate-pulse':'bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 hover:bg-[#DDD6FE]')}>{I.mic({width:21,height:21})}</button>
                 <button disabled={generating} aria-label="Send" className="w-11 h-11 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0 shadow disabled:opacity-60">{I.send({width:19,height:19})}</button>
       </div>

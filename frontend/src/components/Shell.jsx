@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import I from './icons';
 import ReminderPopup from './ReminderPopup';
 
@@ -43,11 +43,40 @@ function CSBlock(){
     </div>}
   </div>
 }
+
+// Full-height Customer Service side drawer (desktop + mobile): slides in
+// from the right like the chat-history panel, rounded left corners,
+// backdrop closes it. Only the three contact rows — no fake text, and
+// the contact values themselves are never displayed.
+function CSDrawer({onClose}){
+  const row=(bg,icon,label,hint,href)=>(<a key={label} href={href} target="_blank" rel="noreferrer" className="flex items-center gap-3 px-3.5 py-3.5 rounded-2xl border border-[#EDE9FE] dark:border-[#262640] hover:border-[#7C3AED] hover:bg-[#EDE9FE]/50 dark:hover:bg-white/10 transition">
+    <span className={"w-11 h-11 rounded-full text-white flex items-center justify-center shrink-0 "+bg}>{icon}</span>
+    <span className="flex-1 min-w-0">
+      <span className="block text-[15px] font-bold text-[#1E1B4B] dark:text-slate-100">{label}</span>
+      <span className="block text-xs text-[#5B6472] dark:text-slate-400 mt-px">{hint}</span>
+    </span>
+    <span className="text-[#94A3B8] shrink-0">{I.chevronRight({width:18,height:18})}</span>
+  </a>);
+  return <>
+    <div className="fixed inset-0 bg-black/40 z-40" onClick={onClose}/>
+    <div className="fixed right-0 top-0 bottom-0 w-[min(340px,88vw)] bg-white dark:bg-[#151522] z-50 shadow-2xl rounded-l-[24px] p-5 overflow-y-auto">
+      <div className="flex items-center gap-3 mb-5">
+        <span className="w-11 h-11 rounded-2xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.headset({width:22,height:22})}</span>
+        <h2 className="flex-1 text-lg font-extrabold text-[#1E1B4B] dark:text-slate-100">Customer Service</h2>
+        <button aria-label="Close customer service" onClick={onClose} className="w-9 h-9 rounded-full bg-[#EDE9FE] dark:bg-white/10 text-[#5B6472] dark:text-slate-300 flex items-center justify-center shrink-0">{I.x({width:18,height:18})}</button>
+      </div>
+      <div className="space-y-2.5">
+        {CS.phone && row('bg-[#25D366]', I.messageCircle({width:20,height:20}), 'WhatsApp', 'Chat with us', 'https://wa.me/'+CS.phone)}
+        {CS.telegram && row('bg-[#229ED9]', I.sendPlane({width:20,height:20}), 'Telegram', 'Chat with us', 'https://t.me/'+CS.telegram)}
+        {CS.email && row('bg-[#7C3AED]', I.mail({width:20,height:20}), 'Email', 'Chat with us', 'mailto:'+CS.email)}
+      </div>
+    </div>
+  </>;
+}
 export default function Shell({showNew, onNew}){
   const [drawer,setDrawer]=useState(false);
   const [csOpen,setCsOpen]=useState(false);
-  const loc=useLocation(); const nav=useNavigate();
-  const openHistory=()=>{ if(loc.pathname!=='/'){ nav('/'); setTimeout(()=>window.dispatchEvent(new Event('hunar:history')),350); } else window.dispatchEvent(new Event('hunar:history')); };
+  const loc=useLocation();
   useEffect(()=>setDrawer(false),[loc.pathname]);
   const isChat = loc.pathname==='/';
   return <div className="flex h-screen overflow-hidden bg-[#EDE9FE] dark:bg-[#0A0A14] text-[#1E1B4B] dark:text-slate-100">
@@ -56,14 +85,8 @@ export default function Shell({showNew, onNew}){
       <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-[38px] h-[38px] object-contain mb-[18px]"/>
       {NAV.map(n=><NavLink key={n.to} to={n.to} end={n.end} title={n.label}
         className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] shadow-sm':'text-[#5B6472] dark:text-slate-400 hover:bg-white/50')}>{n.icon({})}</NavLink>)}
-      <button onClick={openHistory} title="Chat history" aria-label="Chat history" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.history({})}</button>
       <div className="flex-1"/>
-      <div className="relative">
-        <button onClick={()=>setCsOpen(!csOpen)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
-        {csOpen && <div className="absolute left-[54px] bottom-0 w-[272px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-3 z-50">
-          <CSBlock/>
-        </div>}
-      </div>
+      <button onClick={()=>setCsOpen(true)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
       <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
     </aside>
     <div className="flex-1 min-w-0 flex flex-col">
@@ -71,6 +94,7 @@ export default function Shell({showNew, onNew}){
       <header className="md:hidden flex items-center justify-center relative px-4 py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-b border-[#DDD6FE] dark:border-[#262640] shrink-0">
         <button aria-label="Menu" onClick={()=>setDrawer(true)} className="absolute left-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.menu({})}</button>
         <span className="flex items-center gap-2 font-extrabold text-[17px]"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 object-contain"/>Hunar</span>
+        <button aria-label="Customer Service" onClick={()=>setCsOpen(true)} className="absolute right-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.headset({width:22,height:22})}</button>
       </header>
       <main className="flex-1 min-h-0 overflow-y-auto pb-[78px] md:pb-0"><Outlet/></main>
       {/* Mobile bottom bar */}
@@ -92,6 +116,7 @@ export default function Shell({showNew, onNew}){
         <CSBlock/>
       </div>
     </>}
+    {csOpen && <CSDrawer onClose={()=>setCsOpen(false)}/>}
     <ReminderPopup/>
   </div>
 }

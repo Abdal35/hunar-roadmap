@@ -30,10 +30,10 @@ class ProviderAuthError(LLMError):
     """The provider rejected the key (401/403). Treated as dead."""
 
 
-def llm_available(conn) -> bool:
-    """True when the active provider resolves to a usable key."""
+def llm_available(conn, provider_id=None) -> bool:
+    """True when the chosen (or active) provider resolves to a usable key."""
     try:
-        prov.resolve_active_provider(conn)
+        prov.resolve_provider(conn, provider_id) if provider_id else prov.resolve_active_provider(conn)
         return True
     except ValueError:
         return False
@@ -185,12 +185,13 @@ async def _call_claude(base_url, model, api_key, messages, timeout):
     return text, latency_ms
 
 
-async def llm_chat(conn, messages, timeout=120.0):
+async def llm_chat(conn, messages, timeout=120.0, provider_id=None):
     """One chat completion through the ACTIVE provider.
     Returns (text, latency_ms, provider_id, model). Raises
     ProviderAuthError on 401/403 (and marks the provider down) or
     LLMError on any other failure."""
-    resolved = prov.resolve_active_provider(conn)
+    resolved = (prov.resolve_provider(conn, provider_id) if provider_id
+                else prov.resolve_active_provider(conn))
     kind = resolved["kind"]
     pid = resolved["provider_id"]
     try:
@@ -248,7 +249,7 @@ def _ensure_complete_days(months, goal):
     return months
 
 
-async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 months"):
+async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 months", provider_id=None):
     """Ask the ACTIVE provider for a structured roadmap JSON.
     Returns the roadmap dict or None on failure. Every day is complete
     (learn + video + links + assignment) — the prompt requires it, and
@@ -285,7 +286,7 @@ async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 mon
         "homepage or a section index. "
         "Keep steps in plain, easy language."
     )
-    text, _, _, _ = await llm_chat(conn, [{"role": "user", "content": prompt}])
+    text, _, _, _ = await llm_chat(conn, [{"role": "user", "content": prompt}], provider_id=provider_id)
     cleaned = text.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)

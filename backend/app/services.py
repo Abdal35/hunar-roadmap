@@ -218,7 +218,7 @@ def attach_roadmap(conn, user_id: int, slug: str):
     conn.execute("UPDATE roadmaps SET times_used = times_used + 1 WHERE slug = ?", (slug,))
 
 
-async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str = None):
+async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str = None, provider_id: str = None):
     """Returns (status, roadmap_dict). status is 'ready' or 'template'.
 
     Flow: (1) find the closest roadmap in the DB library for the goal;
@@ -277,9 +277,9 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
         conn.commit()
         return "ready", get_roadmap(conn, data["slug"])
 
-    if llm_available(conn):
+    if llm_available(conn, provider_id):
         try:
-            data = await generate_roadmap_via_llm(conn, goal, level, duration)
+            data = await generate_roadmap_via_llm(conn, goal, level, duration, provider_id=provider_id)
         except ProviderAuthError:
             # The active provider rejected its key: it is already marked
             # down in the admin panel. Fall through to the template.

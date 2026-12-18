@@ -263,5 +263,28 @@ def resolve_active_provider(conn) -> dict:
     return resolve_provider(conn, get_active_provider_id(conn))
 
 
+def list_chat_models(conn) -> list:
+    """Models the chat model-switcher may show: ONLY admin-added or
+    admin-configured ones (built-in providers with a key set, custom
+    models added in the Admin Panel). Never keys. is_active marks the
+    provider currently active in the Admin Panel."""
+    active = get_active_provider_id(conn)
+    out = []
+    for slug in PROVIDERS:
+        pub = provider_public(conn, slug)
+        if pub["key_set"]:
+            out.append({"id": slug, "label": pub["name"],
+                        "model": pub["active_model"],
+                        "is_active": slug == active})
+    for row in conn.execute(
+            "SELECT * FROM custom_models WHERE is_active = 1 "
+            "ORDER BY display_name").fetchall():
+        pub = custom_model_public(row)
+        if pub["key_set"]:
+            out.append({"id": pub["id"], "label": pub["display_name"],
+                        "model": pub["model"],
+                        "is_active": pub["id"] == active})
+    return out
+
 def new_conn():
     return db_connect()
