@@ -8,7 +8,7 @@ const ROTATING=['Building your day-by-day plan…','Picking the best videos for 
 // Anything else gets a plain "typing" indicator while it waits.
 const ROADMAP_REQ=/(build|create|make|generate)\s+(my\s+|a\s+|the\s+)?roadmap|roadmap\s+banao|banao\s+roadmap|new roadmap|another roadmap/i;
 const isRoadmapRequest=(t)=>ROADMAP_REQ.test(t||'');
-const POPULAR=[{title:'Web Developer',meta:'2 months · 60 days · Beginner',tag:'Start fresh'},{title:'Python',meta:'3 months · 90 days · Beginner',tag:'Start fresh'},{title:'Data Analyst',meta:'8 weeks · 56 days · Intermediate',tag:'Start fresh'}];
+const SUGGESTIONS=['Become a Web Developer','Learn Python in 3 months','Data Analyst roadmap','UI/UX Designer'];
 const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 // The thread the user was last chatting in, so returning to Home restores
 // THAT thread — not just the most recent one.
@@ -36,6 +36,8 @@ export default function Home(){
   // reappears on later visits — the profile is edited on the Profile page.
   const [showProfileCard,setShowProfileCard]=useState(false);
   // History actions: delete (with confirmation) and rename (inline edit).
+  const [plusOpen,setPlusOpen]=useState(false); const fileRef=useRef(null);
+  const [listening,setListening]=useState(false); const recogRef=useRef(null);
   const [deletingId,setDeletingId]=useState(null);
   const [renamingId,setRenamingId]=useState(null); const [renameValue,setRenameValue]=useState('');
 
@@ -113,7 +115,27 @@ export default function Home(){
   const startNew=async()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setHistoryOpen(false); setMsgs([]); setRoadmapReady(null); setEngaging([]); setError(''); setThreadId(null); setShowProfileCard(false);
     try{ localStorage.removeItem(ACTIVE_THREAD_KEY); }catch(e){}
     try{ const t=await api.createChatThread(); setThreadId(t.id); try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(t.id)); }catch(e){} }catch(e){ /* send() creates one on demand */ } };
-  const startRoadmap=(title)=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setMsgs([{role:'agent',text:`Great choice — ${title}! Tell me a little more: how many hours can you learn each day?`} ]); send(`I want to become a ${title.toLowerCase()}`) };
+  // Plus menu upload: text files are read and sent as chat context;
+  // other files are announced by name (same as the CV upload note).
+  const onUpload=async(file)=>{ setPlusOpen(false); if(!file) return;
+    if(/\.(txt|md|csv|json)$/i.test(file.name) && file.size<200000){
+      try{ const text=(await file.text()).slice(0,4000); send('I uploaded a file: '+file.name+'\n\n'+text); return; }catch(e){}
+    }
+    send('I uploaded a file: '+file.name);
+  };
+  // Voice input: browser speech-to-text (Urdu/English). Real transcription
+  // into the input box; honest message when the browser cannot do it.
+  const toggleMic=()=>{
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){ setError('Voice input is not supported in this browser. Please type your message.'); return; }
+    if(listening){ recogRef.current?.stop(); return; }
+    const r=new SR(); recogRef.current=r;
+    r.lang='ur-PK'; r.interimResults=true; r.continuous=false;
+    r.onresult=(e)=>{ let t=''; for(const res of e.results) t+=res[0].transcript; setInput(t); };
+    r.onend=()=>setListening(false);
+    r.onerror=()=>{ setListening(false); setError('Voice input stopped — please check microphone permission and try again.'); };
+    setError(''); setListening(true); r.start();
+  };
 
   // History + New Chat on the heading: both open from the header card,
   // side by side, on desktop and mobile. A guest gets the login prompt.
@@ -132,8 +154,9 @@ export default function Home(){
   // Expose "+ New" to the Shell top bar via a custom event bridge.
   // A guest gets the login prompt instead of the history panel.
   useEffect(()=>{ const h=()=>{ startNew(); }; window.addEventListener('hunar:newchat',h); return ()=>window.removeEventListener('hunar:newchat',h) },[]);
+  useEffect(()=>{ const h=()=>openHistory(); window.addEventListener('hunar:history',h); return ()=>window.removeEventListener('hunar:history',h) },[]);
 
-  return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 flex flex-col min-h-full">
+  return <div className="relative w-full max-w-[780px] mx-auto px-4 md:px-6 flex flex-col min-h-full">
     {!chatting ? <>
       <div className="text-center pt-7 md:pt-[30px] pb-1">
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-3.5"/>
@@ -143,37 +166,9 @@ export default function Home(){
         <p className="text-[#5B6472] dark:text-slate-400 text-sm mt-1">Tell me your goal. I will build your personal roadmap — day by day.</p>
         {isGuest && <p className="text-sm mt-2.5"><button onClick={()=>nav('/login')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">Log in</button><span className="text-[#5B6472] dark:text-slate-400"> or </span><button onClick={()=>nav('/register')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">sign up — it's free</button><span className="text-[#5B6472] dark:text-slate-400"> to start chatting.</span></p>}
       </div>
-      {/* Stats — desktop only, logged-in users only (real progress) */}
-      {!isGuest && progress && <div className="hidden md:grid grid-cols-4 gap-3 mt-5">
-        {[[`${progress.streak||0} days`,'Streak'],[`${todayDone} / ${todayTotal}`,'Tasks done'],[fmtMinutes(progress.time_this_week_minutes),'Learning time'],[`${progress.percent||0}%`,'Roadmap done']].map(([v,l])=>(
-          <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 text-center shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6]">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
-      </div>}
-      {!isGuest && <div className="flex items-center justify-center gap-2 mt-4">
-        <button onClick={openHistory} className="flex items-center gap-1 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold px-4 py-2 rounded-full shadow-sm">{I.history({width:14,height:14})}History</button>
-        <button onClick={startNew} className="flex items-center gap-1 bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full shadow">{I.plus({width:13,height:13})}New chat</button>
-      </div>}
-      <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-5 mb-2.5">POPULAR ROADMAPS — START IN ONE TAP</p>
-      <div className="grid md:grid-cols-3 gap-3">
-        {POPULAR.map(p=><button key={p.title} onClick={()=>startRoadmap(p.title)} className="text-left bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm hover:border-[#7C3AED] transition">
-          <span className="w-[42px] h-[42px] rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center mb-2.5">{I.roadmap({})}</span>
-          <h3 className="font-bold text-[15px]">{p.title}</h3><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-1 leading-relaxed">{p.meta}</p>
-          <span className="inline-block mt-2.5 text-xs font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1">{p.tag}</span></button>)}
-      </div>
-      {/* Continue Learning — logged-in users only (real progress) */}
-      {!isGuest && progress && roadmap && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#7C3AED] rounded-2xl p-4 flex items-center gap-4 mt-4 shadow-sm">
-        <div className="flex-1 min-w-0"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">CONTINUE LEARNING</p>
-          <h3 className="font-bold text-[15px] mt-1">Today · Day {curDay}{totalDays?` of ${totalDays}`:''}{todayTask?.day_title?` — ${todayTask.day_title}`:''}</h3>
-          <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-0.5">{todayDone} of {todayTotal} tasks done today · Watch, read and submit your assignment</p>
-          <div className="h-[7px] rounded-full bg-[#DDD6FE] dark:bg-white/10 mt-2 overflow-hidden"><i className="block h-full bg-[#7C3AED] rounded-full" style={{width:todayPct+'%'}}/></div></div>
-        <Link to="/roadmap" className="bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2.5 rounded-full whitespace-nowrap shadow">Continue</Link>
-      </div>}
-      {/* This Week — logged-in users only (real progress) */}
-      {!isGuest && weekDays.length>0 && <>
-      <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-5 mb-2.5">THIS WEEK</p>
-      <div className="flex gap-2">{weekDays.map((d,i)=><div key={d.day} className={"flex-1 rounded-xl py-2.5 text-center text-[11.5px] border "+(d.done?'bg-[#7C3AED] border-[#7C3AED] text-[#DDD6FE] font-semibold':i===todayIdx?'border-2 border-[#7C3AED] bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] font-bold':'bg-white dark:bg-[#151522] border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-400')}><span>{d.day}</span><b className={"block text-sm mt-0.5 "+(d.done?'text-white':i===todayIdx?'text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#1E1B4B] dark:text-slate-100')}>{d.done?'✓':'·'}</b></div>)}</div>
-      </>}
-      <div className="flex gap-2 flex-wrap justify-center pt-4 pb-3">
-        {['Show my full roadmap','What is my progress?','What are my tasks today?'].map(s=><button key={s} onClick={()=>send(s)} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-3.5 py-2 text-[13px] text-[#5B6472] dark:text-slate-300 shadow-sm">{s}</button>)}
+      {/* Suggested prompts — only before the first chat message */}
+      <div className="flex gap-2 flex-wrap justify-center pt-5 pb-3">
+        {SUGGESTIONS.map(sg=><button key={sg} onClick={()=>send(sg)} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-4 py-2.5 text-[13.5px] font-semibold text-[#1E1B4B] dark:text-slate-100 shadow-sm hover:border-[#7C3AED] transition">{sg}</button>)}
       </div>
     </> : <>
       {/* Chatting state */}
@@ -185,10 +180,7 @@ export default function Home(){
           <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
           <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Roadmap Agent</h1>
             <p className="hidden sm:block text-[13px] text-[#5B6472] dark:text-slate-400 truncate"><span className="text-green-500">●</span> Online — replies instantly <span className="hidden sm:inline">· Goal: {goalLine}</span></p></div>
-          <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
-            <button onClick={openHistory} title="Chat history" aria-label="Chat history" className="flex items-center gap-1 bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[11px] md:text-[13px] font-bold px-2 md:px-4 py-1.5 md:py-2.5 rounded-full">{I.history({width:14,height:14})}History</button>
-            <button onClick={startNew} title="Start a new chat" aria-label="Start a new chat" className="flex items-center gap-1 bg-[#7C3AED] text-white text-[11px] md:text-[13px] font-bold px-2 md:px-4 py-1.5 md:py-2.5 rounded-full">{I.plus({width:13,height:13})}New</button>
-          </div>
+          <button onClick={openHistory} title="Chat history" aria-label="Chat history" className="shrink-0 w-10 h-10 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center">{I.history({width:19,height:19})}</button>
           <p className="sm:hidden w-full text-xs text-[#5B6472] dark:text-slate-400 truncate"><span className="text-green-500">●</span> Online · Goal: {goalLine}</p>
         </div>
       </div>
@@ -216,9 +208,22 @@ export default function Home(){
       </div>
     </>}
     {/* Input pinned at bottom */}
-    <form onSubmit={e=>{e.preventDefault(); send()}} className="sticky bottom-0 pt-2 pb-4 md:pb-5 flex gap-2.5 bg-[#EDE9FE] dark:bg-[#0A0A14]">
-      <input value={input} onChange={e=>setInput(e.target.value)} placeholder="Tell me your goal..." className="flex-1 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-5 py-3.5 text-[15px] shadow-sm"/>
-      <button disabled={generating} aria-label="Send" className="w-12 h-12 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0 shadow disabled:opacity-60">{I.send({width:20,height:20})}</button>
+    <form onSubmit={e=>{e.preventDefault(); send()}} className="sticky bottom-0 pt-2 pb-4 md:pb-5 bg-[#EDE9FE] dark:bg-[#0A0A14]">
+      <div className="flex items-center gap-1.5 md:gap-2 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full pl-1.5 pr-1.5 py-1.5 shadow-sm">
+        <div className="relative shrink-0">
+          <button type="button" onClick={()=>setPlusOpen(!plusOpen)} title="New chat or upload" aria-label="New chat or upload" className="w-10 h-10 rounded-full border border-[#DDD6FE] dark:border-[#262640] text-[#5B6472] dark:text-slate-300 flex items-center justify-center hover:border-[#7C3AED]">{I.plus({width:19,height:19})}</button>
+          {plusOpen && <div className="absolute bottom-[48px] left-0 w-[210px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">
+            <button type="button" onClick={()=>{setPlusOpen(false); startNew();}} className="w-full flex items-center gap-2.5 text-left text-[14px] font-semibold px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">{I.plus({width:17,height:17})}New chat</button>
+            <button type="button" onClick={()=>fileRef.current?.click()} className="w-full flex items-center gap-2.5 text-left text-[14px] font-semibold px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">{I.upload({width:17,height:17})}Upload file</button>
+          </div>}
+          <input ref={fileRef} type="file" className="hidden" onChange={e=>{ onUpload(e.target.files?.[0]); e.target.value=''; }}/>
+        </div>
+        <input value={input} onChange={e=>setInput(e.target.value)} placeholder="Tell me your goal..." className="flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[15px] outline-none"/>
+        <button type="button" onClick={toggleMic} title="Voice input" aria-label="Voice input" className={"w-10 h-10 rounded-full flex items-center justify-center shrink-0 "+(listening?'bg-red-600 text-white animate-pulse':'text-[#5B6472] dark:text-slate-300 hover:text-[#7C3AED]')}>{I.mic({width:19,height:19})}</button>
+                <button disabled={generating} aria-label="Send" className="w-11 h-11 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0 shadow disabled:opacity-60">{I.send({width:19,height:19})}</button>
+      </div>
+      {listening && <p className="text-center text-[13px] font-semibold text-red-600 mt-2">Listening… speak now (Urdu or English)</p>}
+      {error && !chatting && <p className="text-center text-red-600 text-sm font-semibold mt-2">{error}</p>}
     </form>
     {/* History: desktop right slide-in / mobile bottom sheet */}
     {historyOpen && <>

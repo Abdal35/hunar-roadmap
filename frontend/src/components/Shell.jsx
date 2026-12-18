@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import I from './icons';
 import ReminderPopup from './ReminderPopup';
 
@@ -45,7 +45,9 @@ function CSBlock(){
 }
 export default function Shell({showNew, onNew}){
   const [drawer,setDrawer]=useState(false);
-  const loc=useLocation();
+  const [csOpen,setCsOpen]=useState(false);
+  const loc=useLocation(); const nav=useNavigate();
+  const openHistory=()=>{ if(loc.pathname!=='/'){ nav('/'); setTimeout(()=>window.dispatchEvent(new Event('hunar:history')),350); } else window.dispatchEvent(new Event('hunar:history')); };
   useEffect(()=>setDrawer(false),[loc.pathname]);
   const isChat = loc.pathname==='/';
   return <div className="flex h-screen overflow-hidden bg-[#EDE9FE] dark:bg-[#0A0A14] text-[#1E1B4B] dark:text-slate-100">
@@ -54,7 +56,14 @@ export default function Shell({showNew, onNew}){
       <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-[38px] h-[38px] object-contain mb-[18px]"/>
       {NAV.map(n=><NavLink key={n.to} to={n.to} end={n.end} title={n.label}
         className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] shadow-sm':'text-[#5B6472] dark:text-slate-400 hover:bg-white/50')}>{n.icon({})}</NavLink>)}
+      <button onClick={openHistory} title="Chat history" aria-label="Chat history" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.history({})}</button>
       <div className="flex-1"/>
+      <div className="relative">
+        <button onClick={()=>setCsOpen(!csOpen)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
+        {csOpen && <div className="absolute left-[54px] bottom-0 w-[272px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-3 z-50">
+          <CSBlock/>
+        </div>}
+      </div>
       <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
     </aside>
     <div className="flex-1 min-w-0 flex flex-col">
