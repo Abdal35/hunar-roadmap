@@ -57,7 +57,9 @@ export default function Home(){
   useEffect(()=>{ if(isGuest) return; api.chatModels().then(d=>{ const list=d.models||[]; setModels(list);
     setProviderId(prev=>{ if(prev&&list.some(m=>m.id===prev)) return prev; const act=list.find(m=>m.is_active)||list[0]; return act?act.id:null; }); }).catch(()=>{}); },[]);
   const pickModel=(id)=>{ setProviderId(id); setModelOpen(false); try{ localStorage.setItem('hunar_provider_id',id); }catch(e){} };
-  const [listening,setListening]=useState(false); const recogRef=useRef(null);
+  const [listening,setListening]=useState(false); const recogRef=useRef(null); const listeningRef=useRef(false);
+  const setMic=(v)=>{ listeningRef.current=v; setListening(v); };
+  useEffect(()=>()=>{ try{ recogRef.current?.abort(); }catch(e){} },[]);
   const [deletingId,setDeletingId]=useState(null);
   const [renamingId,setRenamingId]=useState(null); const [renameValue,setRenameValue]=useState('');
 
@@ -148,14 +150,14 @@ export default function Home(){
   const toggleMic=()=>{
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){ setError('Voice input is not supported in this browser. Please type your message.'); return; }
-    if(listening){ recogRef.current?.stop(); return; }
+    if(listeningRef.current){ const r=recogRef.current; setMic(false); try{ r?.stop(); }catch(e){ try{ r?.abort(); }catch(err){} } return; }
     const r=new SR(); recogRef.current=r;
     // Language follows the user: Urdu (script or Roman Urdu words) in the
     // box / saved preference -> ur-PK, otherwise English -> en-US.
     const saved=(()=>{try{return localStorage.getItem('hunar_voice_lang')}catch(e){return null}})();
     const romanUrdu=/\b(mujhe|mujy|mera|meri|hai|hain|karo|ker|bana|bna|chahiye|roadmap bana|seekhna|sikhna|kaise|kaisy|kya|aur|nahi|theek)\b/i;
     r.lang=/[\u0600-\u06FF]/.test(input)||romanUrdu.test(input)?'ur-PK':(saved||((navigator.language||'').startsWith('ur')?'ur-PK':'en-US'));
-    r.interimResults=true; r.continuous=false;
+    r.interimResults=true; r.continuous=true;
     const toRoman=(t)=>{ if(!/[\u0600-\u06FF]/.test(t)) return t;
       const words={'مجھے':'mujhe','میرا':'mera','میری':'meri','ہے':'hai','ہیں':'hain','کرو':'karo','بناؤ':'banao','بنا':'bana','چاہیے':'chahiye','روڈ':'road','میپ':'map','سیکھنا':'seekhna','کیسے':'kaise','کیا':'kya','اور':'aur','نہیں':'nahi','ٹھیک':'theek','میں':'mein','کو':'ko','کا':'ka','کی':'ki','کے':'ke','سے':'se','پر':'par','بھی':'bhi','اب':'ab','یہ':'yeh','وہ':'woh','ایک':'ek','دو':'do','تین':'teen','مہینے':'mahine','مہینہ':'mahina','ہفتے':'hafte','دن':'din','سال':'saal','ویب':'web','ڈویلپر':'developer','ڈیٹا':'data','تجزیہ':'tajziya','انگریزی':'English','اردو':'Urdu','مجھ':'mujh','ہونا':'hona','بنا':'bana','بنانا':'banana','کرنا':'karna','کر':'kar','دیں':'dein','دو':'do','بتاؤ':'batao','بتائیں':'batayein'};
       const chars={'ا':'a','آ':'aa','ب':'b','پ':'p','ت':'t','ٹ':'t','ث':'s','ج':'j','چ':'ch','ح':'h','خ':'kh','د':'d','ڈ':'d','ذ':'z','ر':'r','ڑ':'r','ز':'z','ژ':'zh','س':'s','ش':'sh','ص':'s','ض':'z','ط':'t','ظ':'z','ع':'','غ':'gh','ف':'f','ق':'q','ک':'k','گ':'g','ل':'l','م':'m','ن':'n','ں':'n','و':'o','ہ':'h','ھ':'h','ء':'','ی':'i','ے':'e','ؤ':'o','ئ':'i','َ':'a','ِ':'i','ُ':'u','ّ':'','ْ':''};
@@ -165,9 +167,9 @@ export default function Home(){
       const out=r.lang==='ur-PK'?toRoman(t):t; setInput(out);
       try{ localStorage.setItem('hunar_voice_lang', /[\u0600-\u06FF]/.test(t)||romanUrdu.test(out)?'ur-PK':'en-US'); }catch(err){}
     };
-    r.onend=()=>setListening(false);
-    r.onerror=()=>{ setListening(false); setError('Voice input stopped — please check microphone permission and try again.'); };
-    setError(''); setListening(true); r.start();
+    r.onend=()=>{ if(recogRef.current===r) recogRef.current=null; setMic(false); };
+    r.onerror=(e)=>{ const was=listeningRef.current; setMic(false); if(was && e?.error!=='aborted') setError('Voice input stopped — please check microphone permission and try again.'); };
+    setError(''); setMic(true); try{ r.start(); }catch(e){ setMic(false); }
   };
 
   // History + New Chat on the heading: both open from the header card,
@@ -273,7 +275,7 @@ export default function Home(){
               </button>)}
           </div>}
         </div>
-        <button type="button" onClick={toggleMic} title={listening?"Stop voice input":"Voice input"} aria-label={listening?"Stop voice input":"Voice input"} className={"w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition "+(listening?'bg-[#3F3F46] text-white':'bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 hover:bg-[#DDD6FE]')}>{listening?<span className="w-[15px] h-[15px] rounded-[3px] bg-white block"/>:I.mic({width:21,height:21})}</button>
+        <button type="button" onClick={toggleMic} title={listening?"Stop voice input":"Voice input"} aria-label={listening?"Stop voice input":"Voice input"} className={"w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition "+(listening?'bg-[#DDD6FE] dark:bg-[#3B1470] ring-2 ring-[#7C3AED]/40 animate-pulse':'bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 hover:bg-[#DDD6FE]')}>{listening?<span className="w-[15px] h-[15px] rounded-[3px] bg-black dark:bg-white block shadow"/>:I.mic({width:21,height:21})}</button>
                 <button disabled={generating} aria-label="Send" className="w-11 h-11 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0 shadow disabled:opacity-60">{I.send({width:19,height:19})}</button>
       </div>
       {error && !chatting && <p className="text-center text-red-600 text-sm font-semibold mt-2">{error}</p>}
