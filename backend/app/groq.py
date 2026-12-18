@@ -1462,15 +1462,9 @@ def distinct_day(goal: str, week_topic: str, week_no: int, absolute_day: int,
 
 
 def _weeks_from_duration(duration):
-    if not duration:
-        return 8
-    m = re.search(r"(\d+)\s*month", duration.lower())
-    if m:
-        return int(m.group(1)) * 4
-    m = re.search(r"(\d+)\s*week", duration.lower())
-    if m:
-        return int(m.group(1))
-    return 8
+    # Shared parser: words/Roman Urdu/days too; 8 only when unstated.
+    from .duration import weeks_from_duration
+    return weeks_from_duration(duration)
 
 
 def slugify(text: str) -> str:

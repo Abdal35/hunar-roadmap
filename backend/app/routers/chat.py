@@ -32,6 +32,7 @@ from ..db import (add_message, connect, create_thread, delete_thread,
                   now_iso, profile_is_complete, profile_to_dict,
                   rename_thread, title_from_message, unique_thread_title,
                   upsert_profile)
+from ..duration import extract_duration
 from ..llm import llm_available, llm_chat
 from ..services import build_today, compute_progress, generate_roadmap_for_user
 
@@ -67,6 +68,8 @@ ROADMAP_PHRASES = (
     "build roadmap", "build me a roadmap", "create me a roadmap",
     "make me a roadmap", "generate a new roadmap", "generate new roadmap",
     "roadmap banao", "banao roadmap", "new roadmap", "another roadmap",
+    "roadmap bana do", "bana do roadmap", "roadmap bana", "bana do",
+    "roadmap chahiye",
     "build the roadmap", "create the roadmap",
 )
 # Profile: (re)starts profile questioning. "build my profile" is a PROFILE
@@ -562,7 +565,10 @@ async def _run_turn(conn, user_id, msg, user):
                     "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
                     "engaging_questions": []}
         goal = _extract_goal(msg) or profile.get("goal")
-        status, roadmap = await generate_roadmap_for_user(conn, user_id, goal)
+        # Timeframe stated in this very message wins ("3 months ka
+        # roadmap bana do", "make my roadmap in six weeks").
+        status, roadmap = await generate_roadmap_for_user(
+            conn, user_id, goal, duration=extract_duration(msg))
         _set_state(conn, user_id, "done", FIELD_ORDER)
         return _roadmap_done_reply(status, roadmap, profile)
 

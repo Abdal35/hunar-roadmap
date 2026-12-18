@@ -8,6 +8,7 @@ from .db import (get_profile_row, get_roadmap, get_user_roadmap_slug, jdumps, jl
 from .groq import (_weeks_from_duration, build_template_roadmap, distinct_day,
                    resource_for_goal, slugify)
 from .llm import ProviderAuthError, generate_roadmap_via_llm, llm_available
+from .duration import extract_duration, parse_duration_weeks
 from .search import enrich_roadmap_links
 
 
@@ -90,7 +91,7 @@ def _norm_level(level):
 
 
 def _weeks_of(duration):
-    return _weeks_from_duration(duration) if duration else None
+    return parse_duration_weeks(duration)
 
 
 def profile_matches_roadmap(profile: dict, roadmap_row) -> bool:
@@ -217,7 +218,7 @@ def attach_roadmap(conn, user_id: int, slug: str):
     conn.execute("UPDATE roadmaps SET times_used = times_used + 1 WHERE slug = ?", (slug,))
 
 
-async def generate_roadmap_for_user(conn, user_id: int, goal: str):
+async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str = None):
     """Returns (status, roadmap_dict). status is 'ready' or 'template'.
 
     Flow: (1) find the closest roadmap in the DB library for the goal;
@@ -231,7 +232,20 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str):
     profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
     goal = (goal or profile.get("goal") or "").strip()
     level = profile.get("level") or "Beginner"
-    duration = profile.get("duration") or "2 months"
+    # A timeframe stated in THIS request ("make my roadmap in 3 months")
+    # beats the stored profile duration and is saved back to the profile,
+    # so the roadmap is exactly as long as the user asked — never a
+    # silent 2-month/8-week default. Default applies only when no
+    # timeframe is stated anywhere.
+    asked = extract_duration(duration) if duration else None
+    if asked:
+        duration = asked
+        profile["duration"] = asked
+        from .db import upsert_profile
+        upsert_profile(conn, user_id, {"duration": asked})
+    else:
+        duration = extract_duration(profile.get("duration")) or profile.get("duration") or "2 months"
+        profile["duration"] = duration
     if not goal:
         goal = "Web Developer"
 
@@ -273,6 +287,14 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str):
         except Exception:
             data = None
         if data:
+            # The model may return its habitual 8 weeks whatever was
+            # asked — rescale (trim/extend weeks) to the asked duration.
+            got_weeks = sum(len(m.get("weeks", [])) for m in data.get("months", []))
+            if got_weeks != _weeks_from_duration(duration):
+                data = customize_roadmap_for_profile(
+                    data, {"duration": duration, "level": level,
+                           "time_per_day": profile.get("time_per_day"),
+                           "skills": profile.get("skills")})
             await enrich_roadmap_links(conn, data, goal)
             save_roadmap_row(conn, data, 1, f"user:{user_id}")
             attach_roadmap(conn, user_id, data["slug"])

@@ -38,13 +38,14 @@ def get_one(slug: str, user: dict = Depends(get_current_user)):
 
 class GenerateIn(BaseModel):
     goal: str | None = None
+    duration: str | None = None
 
 
 @router.post("/api/roadmap/generate")
 async def generate(body: GenerateIn, user: dict = Depends(get_current_user)):
     conn = connect()
     try:
-        status, roadmap = await generate_roadmap_for_user(conn, user["id"], body.goal)
+        status, roadmap = await generate_roadmap_for_user(conn, user["id"], body.goal, duration=body.duration)
     finally:
         conn.close()
     out = {"status": status, "roadmap": roadmap}

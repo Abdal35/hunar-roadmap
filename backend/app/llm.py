@@ -218,15 +218,8 @@ async def llm_chat(conn, messages, timeout=120.0):
 
 
 def _weeks_from_duration(duration):
-    if not duration:
-        return 8
-    m = re.search(r"(\d+)\s*month", duration.lower())
-    if m:
-        return int(m.group(1)) * 4
-    m = re.search(r"(\d+)\s*week", duration.lower())
-    if m:
-        return int(m.group(1))
-    return 8
+    from .duration import weeks_from_duration
+    return weeks_from_duration(duration)
 
 
 def _ensure_complete_days(months, goal):
@@ -263,7 +256,8 @@ async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 mon
     weeks_n = _weeks_from_duration(duration)
     prompt = (
         f"Create a complete learning roadmap for a {level} learner who wants to become "
-        f"a {goal} in {duration} ({weeks_n} weeks). Reply with ONLY valid JSON, no markdown, "
+        f"a {goal} in {duration} — EXACTLY {weeks_n} weeks, {weeks_n * 7} days total, "
+        f"no more, no fewer. Reply with ONLY valid JSON, no markdown, "
         "no extra text, matching this exact shape:\n"
         '{"title": "...", "months": [{"title": "Month 1", "weeks": [{"week": 1, "title": "...", '
         '"days": [{"day": 1, "title": "...", "learn": ["...", "..."], '
