@@ -36,6 +36,7 @@ export default function Roadmap(){
   const [done,setDone]=useState(()=>{ try{ const raw=localStorage.getItem('hunar-done-days'); return raw?JSON.parse(raw):[] }catch{ return [] } });
   const [currentDay,setCurrentDay]=useState(1);
   const [openDay,setOpenDay]=useState(null);
+  const [mobileDetail,setMobileDetail]=useState(null);
   const [msg,setMsg]=useState('');
   useEffect(()=>{ api.getRoadmap().then(d=>{ setRoadmap(d.roadmap||null); setLoading(false) }).catch(()=>{ setLoadError(true); setLoading(false) });
     api.getProgress().then(p=>{ if(Array.isArray(p.days_done)) { setDone(p.days_done); try{ localStorage.setItem('hunar-done-days',JSON.stringify(p.days_done)) }catch{} } if(p.current_day){ setCurrentDay(p.current_day) } }).catch(()=>{}) },[]);
@@ -56,11 +57,24 @@ export default function Roadmap(){
     try{ await api.markDone(day) }catch{ /* offline: local only */ }
     if(!done.includes(day)){ const n=[...done,day]; setDone(n); localStorage.setItem('hunar-done-days',JSON.stringify(n)); setMsg('Day '+day+' marked as done — nice work!') }
   };
-  const toggleDay=(day)=>{ const next=openDay===day?null:day; setOpenDay(next);
+  const weekOfDay=(day)=>{ for(const m of (roadmap.months||[])) for(const w of m.weeks) if(w.days.some(d=>d.day===day)) return w; return null };
+  const dayObj=(day)=>days.find(d=>d.day===day);
+  const toggleDay=(day)=>{
+    // Mobile: tapping a day opens its full detail view (with Back to roadmap),
+    // as it worked before. Desktop keeps the inline accordion.
+    if(window.matchMedia('(max-width: 767px)').matches){
+      const d=dayObj(day); if(!d) return;
+      setMobileDetail({d,week:weekOfDay(day)});
+      setTimeout(()=>window.scrollTo({top:0}),30);
+      return;
+    }
+    const next=openDay===day?null:day; setOpenDay(next);
     if(next) setTimeout(()=>document.getElementById('day-'+next)?.scrollIntoView({behavior:'smooth',block:'start'}),60) };
+  const backToRoadmap=()=>{ const day=mobileDetail?.d?.day; setMobileDetail(null);
+    if(day) setTimeout(()=>document.getElementById('day-'+day)?.scrollIntoView({block:'center'}),60) };
   const submitAssignment=async(day,payload)=>{ await api.submitTask(day,payload); setMsg('Day '+day+' assignment submitted — nice work!') };
-  const DayDetail=({d,weekTitle})=>(
-    <div className="mt-3 bg-[#F5F3FF] dark:bg-white/5 rounded-xl p-4 text-left">
+  const DayDetail=({d,weekTitle,flat})=>(
+    <div className={(flat?'':'mt-3 bg-[#F5F3FF] dark:bg-white/5 rounded-xl p-4 ')+"text-left"}>
       <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">WHAT YOU'LL LEARN</p>
       <ul className="mt-1.5 space-y-1 text-sm">{(d.learn||[]).map((l,i)=><li key={i} className="flex gap-2"><span className="text-[#7C3AED]">•</span>{l}</li>)}</ul>
       {d.video && <><p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-4">WATCH</p>
@@ -75,7 +89,18 @@ export default function Roadmap(){
       <button onClick={()=>markDone(d.day)} disabled={done.includes(d.day)} className="w-full mt-3 bg-[#7C3AED] text-white font-bold py-3 rounded-full text-sm disabled:opacity-60">{done.includes(d.day)?'✓ Day '+d.day+' done':'I finished Day '+d.day+' — mark as done'}</button>
     </div>);
 
-  return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-4 md:py-6">
+  return <>
+    {mobileDetail && <div className="md:hidden w-full max-w-[1100px] mx-auto px-4 py-4">
+      <button onClick={backToRoadmap} className="flex items-center gap-2 bg-[#7C3AED] text-white text-sm font-bold pl-3 pr-5 py-2.5 rounded-full shadow-sm active:scale-[.98] transition"><span className="text-base leading-none">←</span> Back to roadmap</button>
+      <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-5">DAY {mobileDetail.d.day}{mobileDetail.week?' · WEEK '+mobileDetail.week.week:''}{mobileDetail.d.day===currentDay?' · TODAY':''}</p>
+      <h1 className="text-[26px] font-extrabold leading-tight mt-1">{mobileDetail.d.title}</h1>
+      <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1.5">{[roadmap.title, mobileDetail.week?('Week '+mobileDetail.week.week+' — '+mobileDetail.week.title):null, 'Day '+mobileDetail.d.day+' of '+total, pct+'% done'].filter(Boolean).join(' · ')}</p>
+      {msg && <p className="text-green-600 text-sm font-semibold mt-3">{msg}</p>}
+      <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm mt-4">
+        <DayDetail d={mobileDetail.d} flat/>
+      </div>
+    </div>}
+    <div className={"w-full max-w-[1100px] mx-auto px-4 md:px-6 py-4 md:py-6 "+(mobileDetail?'hidden md:block':'')}>
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
       <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Your Roadmap</h1>
@@ -107,5 +132,6 @@ export default function Roadmap(){
       </div>)}
       </div>
     </div>)}
-  </div>
+    </div>
+  </>
 }
