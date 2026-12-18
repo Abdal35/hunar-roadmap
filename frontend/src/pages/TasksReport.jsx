@@ -40,13 +40,13 @@ export default function TasksReport(){
       setMsg('Assignment submitted — well done!'); setText(''); setFile(null);
       loadSubmissions(); loadTasks(); loadProgress();
     }catch{ setMsg('Could not reach the backend — this was not sent yet. Please try again.') } };
-  if(!tasks) return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 py-5 md:py-6">
+  if(!tasks) return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
     <h1 className="text-[26px] font-extrabold">Tasks &amp; Report</h1>
     {loadError
       ? <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">Could not load your tasks — the backend is not reachable. Please try again.</p>
       : <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">Loading your tasks…</p>}
   </div>;
-  if(!tasks.roadmap_slug) return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 py-5 md:py-6 text-center">
+  if(!tasks.roadmap_slug) return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6 text-center">
     <h1 className="text-[26px] font-extrabold">Tasks &amp; Report</h1>
     <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">No roadmap yet — your daily tasks will appear here once you have one.</p>
     <Link to="/" className="inline-block mt-5 bg-[#7C3AED] text-white font-bold px-6 py-3 rounded-full">Generate one in chat →</Link></div>;
@@ -62,10 +62,13 @@ export default function TasksReport(){
   const daysDone=progress?.days_done_count||0;
   const pct=progress?.percent||0;
   const weekNo=Math.ceil(currentDay/7);
-  return <div className="w-full max-w-[780px] mx-auto px-4 md:px-6 py-5 md:py-6">
-    <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">DAY {tasks.day} OF {total}{tasks.day_title ? ' · '+tasks.day_title.toUpperCase() : ''}</p>
-    <h1 className="text-[26px] font-extrabold mt-1">Tasks &amp; Report</h1>
-    <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">{todayDone} of {todayTotal} tasks done — {pending} {pending===1?'task':'tasks'} still pending</p>
+  return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
+    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
+      <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
+      <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Tasks &amp; Report</h1>
+        <p className="text-xs md:text-[13px] text-[#5B6472] dark:text-slate-400 truncate">Day {tasks.day} of {total}{tasks.day_title ? ' · '+tasks.day_title : ''} · {todayDone} of {todayTotal} tasks done — {pending} {pending===1?'task':'tasks'} pending</p></div>
+      <div className="flex items-center gap-2 shrink-0"><div className="hidden sm:block w-24 md:w-40 h-[7px] rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden"><i className="block h-full bg-[#7C3AED]" style={{width:(todayTotal?Math.round(todayDone/todayTotal*100):0)+'%'}}/></div><span className="text-xs md:text-sm font-bold whitespace-nowrap">{todayDone}/{todayTotal} today</span></div>
+    </div>
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
       {[[`${todayDone}/${todayTotal}`,'Tasks done'],[`${pending}`,'Pending'],[hours,'Time this week'],[streak+' days','Streak']].map(([v,l])=>(
         <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6]">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
