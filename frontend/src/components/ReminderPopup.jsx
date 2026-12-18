@@ -20,7 +20,7 @@ export default function ReminderPopup(){
   return <div className="relative z-30 shrink-0 bg-[#E0D9F7]/95 dark:bg-[#1B1B2E]/95 backdrop-blur border-b border-[#C4B5FD] dark:border-[#262640] shadow-sm">
     <div className="max-w-[940px] mx-auto px-4 md:px-6 h-10 flex items-center gap-2.5">
       <span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I.bell({width:16,height:16})}</span>
-      <p className="flex-1 min-w-0 truncate text-[13px] text-[#1E1B4B] dark:text-slate-100"><span className="font-bold">Reminder:</span> Day {rem.day} task pending — {rem.title}</p>
+      <p className="flex-1 min-w-0 truncate text-[13px] text-[#1E1B4B] dark:text-slate-100"><span className="font-bold">Reminder:</span> Day {rem.day} task pending — {rem.detail || rem.title}</p>
       <Link to="/tasks" onClick={dismiss} className="shrink-0 bg-[#7C3AED] text-white text-xs font-bold px-3 py-1.5 rounded-full">Start</Link>
       <button onClick={dismiss} aria-label="Dismiss reminder" className="shrink-0 w-7 h-7 rounded-full hover:bg-white/60 dark:hover:bg-white/10 text-[#5B6472] dark:text-slate-300 flex items-center justify-center">{I.x({width:15,height:15})}</button>
     </div>
