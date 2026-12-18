@@ -150,8 +150,21 @@ export default function Home(){
     if(!SR){ setError('Voice input is not supported in this browser. Please type your message.'); return; }
     if(listening){ recogRef.current?.stop(); return; }
     const r=new SR(); recogRef.current=r;
-    r.lang='ur-PK'; r.interimResults=true; r.continuous=false;
-    r.onresult=(e)=>{ let t=''; for(const res of e.results) t+=res[0].transcript; setInput(t); };
+    // Language follows the user: Urdu (script or Roman Urdu words) in the
+    // box / saved preference -> ur-PK, otherwise English -> en-US.
+    const saved=(()=>{try{return localStorage.getItem('hunar_voice_lang')}catch(e){return null}})();
+    const romanUrdu=/\b(mujhe|mujy|mera|meri|hai|hain|karo|ker|bana|bna|chahiye|roadmap bana|seekhna|sikhna|kaise|kaisy|kya|aur|nahi|theek)\b/i;
+    r.lang=/[\u0600-\u06FF]/.test(input)||romanUrdu.test(input)?'ur-PK':(saved||((navigator.language||'').startsWith('ur')?'ur-PK':'en-US'));
+    r.interimResults=true; r.continuous=false;
+    const toRoman=(t)=>{ if(!/[\u0600-\u06FF]/.test(t)) return t;
+      const words={'مجھے':'mujhe','میرا':'mera','میری':'meri','ہے':'hai','ہیں':'hain','کرو':'karo','بناؤ':'banao','بنا':'bana','چاہیے':'chahiye','روڈ':'road','میپ':'map','سیکھنا':'seekhna','کیسے':'kaise','کیا':'kya','اور':'aur','نہیں':'nahi','ٹھیک':'theek','میں':'mein','کو':'ko','کا':'ka','کی':'ki','کے':'ke','سے':'se','پر':'par','بھی':'bhi','اب':'ab','یہ':'yeh','وہ':'woh','ایک':'ek','دو':'do','تین':'teen','مہینے':'mahine','مہینہ':'mahina','ہفتے':'hafte','دن':'din','سال':'saal','ویب':'web','ڈویلپر':'developer','ڈیٹا':'data','تجزیہ':'tajziya','انگریزی':'English','اردو':'Urdu','مجھ':'mujh','ہونا':'hona','بنا':'bana','بنانا':'banana','کرنا':'karna','کر':'kar','دیں':'dein','دو':'do','بتاؤ':'batao','بتائیں':'batayein'};
+      const chars={'ا':'a','آ':'aa','ب':'b','پ':'p','ت':'t','ٹ':'t','ث':'s','ج':'j','چ':'ch','ح':'h','خ':'kh','د':'d','ڈ':'d','ذ':'z','ر':'r','ڑ':'r','ز':'z','ژ':'zh','س':'s','ش':'sh','ص':'s','ض':'z','ط':'t','ظ':'z','ع':'','غ':'gh','ف':'f','ق':'q','ک':'k','گ':'g','ل':'l','م':'m','ن':'n','ں':'n','و':'o','ہ':'h','ھ':'h','ء':'','ی':'i','ے':'e','ؤ':'o','ئ':'i','َ':'a','ِ':'i','ُ':'u','ّ':'','ْ':''};
+      return t.split(/\s+/).map(w=>words[w]||[...w].map(c=>chars[c]??c).join('')).join(' ');
+    };
+    r.onresult=(e)=>{ let t=''; for(const res of e.results) t+=res[0].transcript;
+      const out=r.lang==='ur-PK'?toRoman(t):t; setInput(out);
+      try{ localStorage.setItem('hunar_voice_lang', /[\u0600-\u06FF]/.test(t)||romanUrdu.test(out)?'ur-PK':'en-US'); }catch(err){}
+    };
     r.onend=()=>setListening(false);
     r.onerror=()=>{ setListening(false); setError('Voice input stopped — please check microphone permission and try again.'); };
     setError(''); setListening(true); r.start();
@@ -233,6 +246,7 @@ export default function Home(){
         <div className="relative shrink-0" ref={plusRef}>
           <button type="button" onClick={()=>{setPlusOpen(!plusOpen); setModelOpen(false);}} title="Upload" aria-label="Upload" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.plus({width:21,height:21})}</button>
           {plusOpen && <div className="absolute bottom-[52px] left-0 w-[min(280px,78vw)] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">
+            <span className="absolute -bottom-[7px] left-[18px] w-3.5 h-3.5 bg-white dark:bg-[#151522] border-r border-b border-[#DDD6FE] dark:border-[#262640] rotate-45"/>
             <button type="button" onClick={()=>{setPlusOpen(false); picRef.current?.click();}} className="w-full flex items-center gap-3 text-left px-3 py-2 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">
               <span className="w-8 h-8 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.image({width:17,height:17})}</span>
               <span className="text-[14px] font-bold">Upload picture</span>
@@ -258,20 +272,19 @@ export default function Home(){
               </button>)}
           </div>}
         </div>
-        <button type="button" onClick={toggleMic} title="Voice input" aria-label="Voice input" className={"w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition "+(listening?'bg-red-600 text-white animate-pulse':'bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 hover:bg-[#DDD6FE]')}>{I.mic({width:21,height:21})}</button>
+        <button type="button" onClick={toggleMic} title={listening?"Stop voice input":"Voice input"} aria-label={listening?"Stop voice input":"Voice input"} className={"w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition "+(listening?'bg-[#3F3F46] text-white':'bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 hover:bg-[#DDD6FE]')}>{listening?<span className="w-[15px] h-[15px] rounded-[3px] bg-white block"/>:I.mic({width:21,height:21})}</button>
                 <button disabled={generating} aria-label="Send" className="w-11 h-11 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0 shadow disabled:opacity-60">{I.send({width:19,height:19})}</button>
       </div>
-      {listening && <p className="text-center text-[13px] font-semibold text-red-600 mt-2">Listening… speak now (Urdu or English)</p>}
       {error && !chatting && <p className="text-center text-red-600 text-sm font-semibold mt-2">{error}</p>}
     </form>
     {/* History: desktop right slide-in / mobile bottom sheet */}
     {historyOpen && <>
-      <div className="fixed inset-0 bg-black/40 z-40" onClick={()=>setHistoryOpen(false)}/>
-      <div className="fixed z-50 bg-white md:bg-[#E0D9F7] dark:bg-[#151522] shadow-2xl max-md:inset-x-0 max-md:bottom-0 max-md:rounded-t-3xl max-md:max-h-[70vh] md:right-0 md:top-0 md:bottom-0 md:w-[340px] md:rounded-l-[28px] p-5 overflow-y-auto">
+      <div className="fixed inset-0 bg-black/25 z-40" onClick={()=>setHistoryOpen(false)}/>
+      <div className="fixed z-50 bg-[#E0D9F7] dark:bg-[#151522] shadow-2xl max-md:inset-x-0 max-md:bottom-0 max-md:rounded-t-3xl max-md:max-h-[70vh] md:right-0 md:top-0 md:bottom-0 md:w-[320px] md:rounded-l-[28px] p-5 overflow-y-auto">
         <div className="flex items-center justify-between mb-4"><h2 className="text-lg font-extrabold">Your chats</h2><button onClick={()=>setHistoryOpen(false)} className="text-[#5B6472]">{I.x({})}</button></div>
         <button onClick={startNew} className="w-full bg-[#7C3AED] text-white font-bold py-3 rounded-full mb-4">Start a new chat</button>
         {threads.length===0 ? <p className="text-sm text-[#5B6472] dark:text-slate-400">No past chats yet. Your chats will appear here.</p> :
-          threads.map(t=><div key={t.id} className="bg-white dark:bg-[#1B1B2E] border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3.5 py-3 mb-2 hover:border-[#7C3AED] shadow-sm">
+          threads.map(t=><div key={t.id} className="bg-transparent dark:bg-transparent border border-[#B8A6E8] dark:border-[#262640] rounded-2xl px-3.5 py-3 mb-2.5 hover:border-[#7C3AED] transition">
             {renamingId===t.id ? (
               <div className="flex items-center gap-2">
                 <input value={renameValue} onChange={e=>setRenameValue(e.target.value)} onKeyDown={e=>{ if(e.key==='Enter') saveRename(t.id); if(e.key==='Escape') setRenamingId(null); }} autoFocus maxLength={60} className="flex-1 min-w-0 bg-white dark:bg-[#151522] border border-[#7C3AED] rounded-lg px-2.5 py-1.5 text-sm font-semibold outline-none"/>
