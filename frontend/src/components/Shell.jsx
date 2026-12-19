@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import I from './icons';
 import ReminderPopup from './ReminderPopup';
+import { clearAuth, getToken, getUser } from '../api';
 
 // Customer Service contacts (provided by Muhammad, 2026-12-12). The values
 // themselves are never displayed — each row is just a tap target that opens
@@ -81,6 +82,9 @@ export default function Shell({showNew, onNew}){
   const [drawer,setDrawer]=useState(false);
   const [csOpen,setCsOpen]=useState(false);
   const [chatting,setChatting]=useState(false);
+  const [profileMenu,setProfileMenu]=useState(false);
+  const user=getUser(); const loggedIn=!!getToken();
+  const logout=()=>{ setProfileMenu(false); setDrawer(false); clearAuth(); nav('/login') };
   useEffect(()=>{ const h=(e)=>setChatting(!!e.detail?.chatting);
     window.addEventListener('hunar:chatting',h);
     return ()=>window.removeEventListener('hunar:chatting',h) },[]);
@@ -97,6 +101,16 @@ export default function Shell({showNew, onNew}){
       <div className="flex-1"/>
       <button onClick={()=>setCsOpen(true)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
       <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
+      {loggedIn && <div className="relative mt-1.5">
+        <button onClick={()=>setProfileMenu(!profileMenu)} title="Profile" aria-label="Profile menu" className="w-11 h-11 rounded-full bg-[#DDD6FE] dark:bg-[#2E1065] border border-[#A78BFA] dark:border-[#262640] text-[#4C1D95] dark:text-violet-100 flex items-center justify-center text-[15px] font-extrabold hover:bg-[#CFC4FE] transition">{(user?.name||user?.username||'U').trim().charAt(0).toUpperCase()}</button>
+        {profileMenu && <>
+          <div className="fixed inset-0 z-40" onClick={()=>setProfileMenu(false)}/>
+          <div className="absolute left-[54px] bottom-0 z-50 w-[190px] bg-[#F5F3FF] dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-2">
+            <button onClick={()=>{setProfileMenu(false); nav('/profile')}} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13.5px] font-bold text-[#1E1B4B] dark:text-slate-100 hover:bg-[#EDE9FE] dark:hover:bg-white/10 transition">{I.profile({width:17,height:17})} My Profile</button>
+            <button onClick={logout} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13.5px] font-bold bg-[#DDD6FE] dark:bg-[#6D28D9]/50 border border-[#A78BFA] dark:border-[#8B5CF6]/60 text-[#4C1D95] dark:text-violet-100 hover:bg-[#CFC4FE] transition">{I.logout({width:17,height:17})} Log out</button>
+          </div>
+        </>}
+      </div>}
     </aside>
     <div className="flex-1 min-w-0 flex flex-col relative">
       {/* Mobile top bar */}
@@ -121,7 +135,7 @@ export default function Shell({showNew, onNew}){
     {/* Mobile drawer — Customer Service only, closes on outside click */}
     {drawer && <>
       <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={()=>setDrawer(false)}/>
-      <div className="fixed left-0 top-0 bottom-0 w-[272px] bg-[#E0D9F7] dark:bg-[#151522] z-40 p-3 md:hidden shadow-2xl rounded-r-[20px]">
+      <div className="fixed left-0 top-0 bottom-0 w-[272px] bg-[#E0D9F7] dark:bg-[#151522] z-40 p-3 md:hidden shadow-2xl rounded-r-[20px] flex flex-col">
         <div className="flex items-center gap-2.5 px-1.5 pt-0.5 pb-3.5">
           <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-10 h-10 object-contain"/>
           <span className="flex-1 text-[19px] font-extrabold text-[#1E1B4B] dark:text-slate-100">{siteName}</span>
@@ -129,6 +143,11 @@ export default function Shell({showNew, onNew}){
         </div>
         <div className="h-px bg-[#C4B5FD] dark:bg-[#262640] mx-1.5 mb-2.5"/>
         <CSBlock/>
+        <div className="flex-1"/>
+        {loggedIn && <button onClick={logout} className="w-full flex items-center gap-3 px-2.5 py-[11px] rounded-xl hover:bg-[#EDE9FE]/60 dark:hover:bg-white/10">
+          <span className="w-10 h-10 rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.logout({width:20,height:20})}</span>
+          <span className="flex-1 text-left text-[15.5px] font-semibold text-[#1E1B4B] dark:text-slate-100">Log out</span>
+        </button>}
       </div>
     </>}
     {csOpen && <CSDrawer onClose={()=>setCsOpen(false)}/>}
