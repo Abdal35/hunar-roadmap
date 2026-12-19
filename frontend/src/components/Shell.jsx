@@ -98,13 +98,17 @@ export default function Shell({showNew, onNew}){
       <button onClick={()=>setCsOpen(true)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
       <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
     </aside>
-    <div className="flex-1 min-w-0 flex flex-col">
+    <div className="flex-1 min-w-0 flex flex-col relative">
       {/* Mobile top bar */}
       <header className="md:hidden flex items-center justify-center relative px-4 py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-b border-[#DDD6FE] dark:border-[#262640] shrink-0">
         <button aria-label="Menu" onClick={()=>setDrawer(true)} className="absolute left-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.menu({})}</button>
         {loc.pathname==='/' && !chatting && <button data-testid="chats-button-mobile" onClick={()=>window.dispatchEvent(new Event('hunar:history'))} title="Chats" aria-label="Chats" className="absolute left-14 flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/70 dark:bg-[#2E1065] border border-[#DDD6FE] dark:border-[#262640] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{I.menu({width:15,height:15})} Chats</button>}
         <span className="flex items-center gap-2 font-extrabold text-[17px]"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 object-contain"/>{siteName}</span>
       </header>
+      {/* Chats: inside the page, top corner right beside where the slim
+          side menu ends. Only on Home before chatting starts; hidden
+          while chatting (header history button) and on other pages. */}
+      {loc.pathname==='/' && !chatting && <button data-testid="chats-button" onClick={()=>window.dispatchEvent(new Event('hunar:history'))} title="Chats" aria-label="Chats" className="absolute left-4 top-4 z-20 hidden md:flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-[#E0D9F7] dark:bg-[#2E1065] border border-[#DDD6FE] dark:border-[#262640] shadow-sm text-[#7C3AED] dark:text-[#8B5CF6] text-[13.5px] font-bold hover:bg-[#DDD6FE] dark:hover:bg-[#3B1470] transition">{I.menu({width:17,height:17})} Chats</button>}
       {site?.announcement_text && <div className="shrink-0 bg-[#7C3AED] text-white text-center text-[13px] font-semibold px-4 py-2">{site.announcement_text}</div>}
       <ReminderPopup/>
       <main className="flex-1 min-h-0 overflow-y-auto pb-[78px] md:pb-0"><Outlet/></main>

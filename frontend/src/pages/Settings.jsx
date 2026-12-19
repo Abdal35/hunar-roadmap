@@ -4,6 +4,7 @@ import api, { clearAuth, getUser } from '../api';
 import { useTheme, useSettings } from '../theme';
 import { CSBlock } from '../components/Shell';
 import PlanCard from '../components/PlanCard';
+import I from '../components/icons';
 
 function Toggle({on,onChange}){ return <button type="button" role="switch" aria-checked={on} onClick={()=>onChange(!on)} className={"w-12 h-7 rounded-full p-1 shrink-0 transition "+(on?'bg-[#7C3AED]':'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow transition "+(on?'ml-5':'ml-0')}/></button> }
 function Row({title,sub,value,onToggle,action}){
@@ -12,7 +13,26 @@ function Row({title,sub,value,onToggle,action}){
     {onToggle!==undefined ? <Toggle on={!!value} onChange={onToggle}/> : action}
   </div>
 }
-function Card({title,children}){ return <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card md:h-full"><h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mb-1">{title}</h2>{children}</section> }
+// Every equal box ends the same way: an attractive theme-matched summary
+// strip with the box's REAL current state (fills the empty space, no fake
+// info) and one real action button for that box's settings.
+function Card({title,icon,summary,actionLabel,onAction,actionTo,children}){
+  const btn="w-full mt-3 bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] font-bold py-2.5 rounded-full text-sm hover:bg-[#DDD6FE] dark:hover:bg-[#3B1470] transition flex items-center justify-center gap-1.5";
+  return <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card h-full flex flex-col">
+    <div className="flex items-center gap-2.5 mb-1">
+      <span className="w-9 h-9 rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{icon}</span>
+      <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">{title}</h2>
+    </div>
+    <div className="flex-1">{children}</div>
+    {summary && <div className="mt-4 flex items-center gap-2.5 bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-2.5">
+      <span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I.check({width:16,height:16})}</span>
+      <p className="text-[12.5px] font-semibold text-[#5B6472] dark:text-slate-300">{summary}</p>
+    </div>}
+    {actionLabel && (actionTo
+      ? <Link to={actionTo} className={btn}>{actionLabel} {I.chevronRight({width:15,height:15})}</Link>
+      : <button type="button" onClick={onAction} className={btn}>{actionLabel} {I.chevronRight({width:15,height:15})}</button>)}
+  </section>
+}
 
 export default function Settings(){
   const {theme,setTheme,fontSize,setFontSize}=useTheme(); const [s,update]=useSettings();
@@ -21,6 +41,20 @@ export default function Settings(){
   const [profile,setProfile]=useState(null);
   useEffect(()=>{ api.getProfile().then(setProfile).catch(()=>{}) },[]);
   const t=(k,d=true)=> s[k]===undefined?d:!!s[k];
+  const [showFaq,setShowFaq]=useState(false);
+  const notifKeys=['daily_report','assign_rem','suggest','streak_rem','weekly','sound'];
+  const notifOn=notifKeys.filter(k=>t(k,k!=='sound')).length;
+  const permKeys=['perm_notif','perm_cam','perm_mic'];
+  const permOn=permKeys.filter(k=>t(k,k==='perm_notif')).length;
+  const planName=(user?.plan||'free')==='free'?'Free plan':'Pro plan';
+  // Real download: the user's own account/profile/settings as a JSON file.
+  const downloadData=()=>{
+    const data={account:{name:user?.name||null,username:user?.username||null,plan:user?.plan||'free'},profile:profile||null,settings:s,appearance:{theme,fontSize},downloaded_at:new Date().toISOString()};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+    const a=document.createElement('a'); a.href=url; a.download='hunar-my-data.json'; a.click(); URL.revokeObjectURL(url);
+  };
+  // Real browser permission request for notifications.
+  const requestNotif=async()=>{ try{ if('Notification' in window){ const r=await Notification.requestPermission(); update({perm_notif:r==='granted'}); } }catch(e){} };
   return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
     <div className="md:hidden">
       <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">MY ACCOUNT · PREFERENCES</p>
@@ -33,16 +67,16 @@ export default function Settings(){
         <p className="text-[13px] text-[#5B6472] dark:text-slate-400 truncate">My account · Preferences — saved on this device</p></div>
     </div>
     <div className="grid md:grid-cols-2 gap-4 md:gap-6 md:items-stretch">
-        <Card title="ACCOUNT">
+        <Card title="ACCOUNT" icon={I.user({width:18,height:18})} summary={(user?.username?'@'+user.username+' · ':'')+planName} actionLabel="Edit profile" actionTo="/profile/complete">
           <Row title="Name" sub={user?.name||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Edit profile</Link>}/>
           <Row title="Username" sub={user?.username||'Not set'}/>
           <Row title="Plan" sub={(user?.plan||'free')==='free'?'Free plan':'Pro plan'}/>
-          <Row title="Change password" sub="Update your sign-in password" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold cursor-pointer" onClick={()=>alert('Password change is not available from the backend yet.')}>Change</span>}/>
+          <Row title="Change password" sub="Reset it with an email code" action={<Link to="/forgot-password" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Change</Link>}/>
         </Card>
-        <Card title="PLAN">
+        <Card title="PLAN" icon={I.sparkles({width:18,height:18})} summary={"Current plan: "+planName} actionLabel="View my profile" actionTo="/profile">
           <PlanCard plan={user?.plan}/>
         </Card>
-        <Card title="NOTIFICATIONS">
+        <Card title="NOTIFICATIONS" icon={I.bell({width:18,height:18})} summary={notifOn+" of "+notifKeys.length+" notifications on"} actionLabel={notifOn===notifKeys.length?"Turn all off":"Turn all on"} onAction={()=>update(Object.fromEntries(notifKeys.map(k=>[k,notifOn!==notifKeys.length])))}>
           <Row title="Daily progress report" sub="Every evening at 9:00 PM" value={t('daily_report')} onToggle={v=>update({daily_report:v})}/>
           <Row title="Assignment reminders" sub="When an assignment is due" value={t('assign_rem')} onToggle={v=>update({assign_rem:v})}/>
           <Row title="New roadmap suggestions" sub="Popular roadmaps picked for you" value={t('suggest')} onToggle={v=>update({suggest:v})}/>
@@ -50,30 +84,35 @@ export default function Settings(){
           <Row title="Weekly summary" sub="Every Sunday evening" value={t('weekly')} onToggle={v=>update({weekly:v})}/>
           <Row title="Notification sound" sub="Play a sound with reminders" value={t('sound',false)} onToggle={v=>update({sound:v})}/>
         </Card>
-        <Card title="PRIVACY">
+        <Card title="PRIVACY" icon={I.lock({width:18,height:18})} summary={"Chat history "+(t('save_history')?"saved":"not saved")+" · Usage data "+(t('usage',false)?"shared":"not shared")} actionLabel="Download my data" onAction={downloadData}>
           <Row title="Save chat history" sub="Keep your past chats" value={t('save_history')} onToggle={v=>update({save_history:v})}/>
           <Row title="Share anonymous usage data" sub="Help improve Hunar" value={t('usage',false)} onToggle={v=>update({usage:v})}/>
-          <Row title="Download my data" sub="Get a copy of your profile and progress" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold cursor-pointer" onClick={()=>alert('Data download is not available from the backend yet.')}>Download</span>}/>
+          <Row title="Download my data" sub="Get a copy of your profile and settings" action={<button type="button" onClick={downloadData} className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Download</button>}/>
         </Card>
-        <Card title="LEARNING">
+        <Card title="LEARNING" icon={I.library({width:18,height:18})} summary={profile?.goal?("Goal: "+profile.goal):"No goal set yet"} actionLabel="Edit learning profile" actionTo="/profile/complete">
           <Row title="Daily goal" sub={profile?.time_per_day||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{profile?.time_per_day||'Set'}</Link>}/>
-          <Row title="Reminder time" sub="6:00 PM" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">6:00 PM</span>}/>
+          <Row title="Reminder time" sub="Daily task reminder" action={<select value={s.reminder_time||'18:00'} onChange={e=>update({reminder_time:e.target.value})} className="bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold rounded-full px-2.5 py-1.5 outline-none">{['06:00','09:00','12:00','15:00','18:00','20:00','21:00'].map(x=><option key={x} value={x}>{x}</option>)}</select>}/>
           <Row title="Language" sub={profile?.language||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{profile?.language||'Set'}</Link>}/>
         </Card>
-        <Card title="APPEARANCE">
+        <Card title="APPEARANCE" icon={I.palette({width:18,height:18})} summary={(theme==="dark"?"Dark":"Light")+" theme · "+fontSize+" font"} actionLabel="Reset appearance" onAction={()=>{setTheme('light'); setFontSize('medium');}} >
           <div className="flex items-center gap-3 py-3 border-b border-[#EDE9FE] dark:border-white/5"><div className="flex-1"><p className="text-sm font-semibold">Theme</p><p className="text-xs text-[#5B6472] dark:text-slate-400">Light or dark</p></div>
             <div className="flex rounded-full bg-[#EDE9FE] dark:bg-white/10 p-1">{['light','dark'].map(m=><button key={m} onClick={()=>setTheme(m)} className={"px-3.5 py-1.5 rounded-full text-[13px] font-bold capitalize "+(theme===m?'bg-[#7C3AED] text-white':'text-[#5B6472] dark:text-slate-300')}>{m}</button>)}</div></div>
           <div className="flex items-center gap-3 py-3"><div className="flex-1"><p className="text-sm font-semibold">Font size</p></div>
             <div className="flex rounded-full bg-[#EDE9FE] dark:bg-white/10 p-1">{['small','medium','large'].map(m=><button key={m} onClick={()=>setFontSize(m)} className={"px-3 py-1.5 rounded-full text-[13px] font-bold capitalize "+(fontSize===m?'bg-[#7C3AED] text-white':'text-[#5B6472] dark:text-slate-300')}>{m}</button>)}</div></div>
         </Card>
-        <Card title="PERMISSIONS">
+        <Card title="PERMISSIONS" icon={I.check({width:18,height:18})} summary={permOn+" of "+permKeys.length+" permissions allowed"} actionLabel="Allow notifications" onAction={requestNotif}>
           <Row title="Notifications" sub="Allow reminders and reports" value={t('perm_notif')} onToggle={v=>update({perm_notif:v})}/>
           <Row title="Camera" sub="For your profile photo" value={t('perm_cam',false)} onToggle={v=>update({perm_cam:v})}/>
           <Row title="Microphone" sub="For voice chat" value={t('perm_mic',false)} onToggle={v=>update({perm_mic:v})}/>
         </Card>
-        <Card title="SUPPORT">
+        <Card title="SUPPORT" icon={I.headset({width:18,height:18})} summary="Hunar version 1.0 · Customer Service available" actionLabel={showFaq?"Hide help & FAQs":"Help & FAQs"} onAction={()=>setShowFaq(!showFaq)}>
           <div className="py-1"><CSBlock/></div>
-          <Row title="Help & FAQs" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Open</span>}/>
+          <Row title="Help & FAQs" sub="Common questions" action={<button type="button" onClick={()=>setShowFaq(!showFaq)} className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{showFaq?'Hide':'Open'}</button>}/>
+          {showFaq && <div className="text-[13px] text-[#5B6472] dark:text-slate-300 space-y-2 py-2">
+            <p><b className="text-[#1E1B4B] dark:text-slate-100">How do I get a roadmap?</b> Tell Hunar your goal in chat and it builds your day-by-day roadmap.</p>
+            <p><b className="text-[#1E1B4B] dark:text-slate-100">Where are my chats?</b> Use the Chats button on Home before chatting, or the history button while chatting.</p>
+            <p><b className="text-[#1E1B4B] dark:text-slate-100">Still stuck?</b> Contact Customer Service above.</p>
+          </div>}
           <Row title="About Hunar" sub="Version 1.0"/>
         </Card>
         <div className="flex gap-3 md:col-span-2">
