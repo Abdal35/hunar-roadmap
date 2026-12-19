@@ -26,14 +26,14 @@ export function AdminHeader({ eyebrow, title, subtitle, children }) {
   return (
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0" />
-      <div className="flex-1 min-w-0">
-        <p className="text-[10px] md:text-[11px] font-extrabold tracking-[.14em] text-[#7C3AED] dark:text-[#8B5CF6] leading-tight">{eyebrow}</p>
+      <div className="flex-1 min-w-[210px]">
+        <p className="text-[10px] md:text-[11px] font-extrabold tracking-[.14em] whitespace-nowrap text-[#7C3AED] dark:text-[#8B5CF6] leading-tight">{eyebrow}</p>
         <h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">{title}</h1>
         {subtitle && (
           <p className="text-xs md:text-[13px] text-[#5B6472] dark:text-slate-400 leading-snug">{subtitle}</p>
         )}
       </div>
-      {children && <div className="flex items-center gap-2 shrink-0 flex-wrap">{children}</div>}
+      {children && <div className="flex items-center gap-2 shrink-0 flex-wrap w-full sm:w-auto [&>*]:flex-wrap">{children}</div>}
     </div>
   );
 }

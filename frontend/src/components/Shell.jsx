@@ -121,13 +121,13 @@ export default function Shell({showNew, onNew}){
     {/* Mobile drawer — Customer Service only, closes on outside click */}
     {drawer && <>
       <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={()=>setDrawer(false)}/>
-      <div className="fixed left-0 top-0 bottom-0 w-[272px] bg-white dark:bg-[#151522] z-40 p-3 md:hidden shadow-2xl rounded-r-[20px]">
+      <div className="fixed left-0 top-0 bottom-0 w-[272px] bg-[#E0D9F7] dark:bg-[#151522] z-40 p-3 md:hidden shadow-2xl rounded-r-[20px]">
         <div className="flex items-center gap-2.5 px-1.5 pt-0.5 pb-3.5">
           <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-10 h-10 object-contain"/>
           <span className="flex-1 text-[19px] font-extrabold text-[#1E1B4B] dark:text-slate-100">{siteName}</span>
           <button aria-label="Close menu" onClick={()=>setDrawer(false)} className="w-8 h-8 flex items-center justify-center text-[#5B6472] dark:text-slate-400">{I.x({width:18,height:18})}</button>
         </div>
-        <div className="h-px bg-[#EDE9FE] dark:bg-[#262640] mx-1.5 mb-2.5"/>
+        <div className="h-px bg-[#C4B5FD] dark:bg-[#262640] mx-1.5 mb-2.5"/>
         <CSBlock/>
       </div>
     </>}

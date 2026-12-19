@@ -23,7 +23,7 @@ export default function AdminShell(){
   },[menu]);
   const popup=(cls)=><div role="menu" className={"absolute z-30 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-xl shadow-violet-900/10 p-1.5 "+cls}>
     <NavLink to="/" onClick={()=>setMenu(false)} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-bold text-[#5B6472] dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-white/5">{I.home({width:17,height:17})} Back to user app</NavLink>
-    <button onClick={logout} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">{I.logout({width:17,height:17})} Log out</button>
+    <button onClick={logout} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-bold bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/40 text-red-600 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/30 transition">{I.logout({width:17,height:17})} Log out</button>
   </div>;
   return <div className="flex h-screen overflow-hidden bg-[#EDE9FE] dark:bg-[#0A0A14] text-[#1E1B4B] dark:text-slate-100">
     <aside className="hidden md:flex w-[212px] shrink-0 flex-col py-4 px-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-r border-[#DDD6FE] dark:border-[#262640]">

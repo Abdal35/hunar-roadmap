@@ -118,17 +118,29 @@ export default function Settings(){
           <Row title="Daily goal" sub={profile?.time_per_day||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{profile?.time_per_day||'Set'}</Link>}/>
           <Row title="Reminder time" sub="Daily task reminder" action={<select value={s.reminder_time||'18:00'} onChange={e=>update({reminder_time:e.target.value})} className="bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold rounded-full px-2.5 py-1.5 outline-none">{['06:00','09:00','12:00','15:00','18:00','20:00','21:00'].map(x=><option key={x} value={x}>{x}</option>)}</select>}/>
           <Row title="Language" sub={profile?.language||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{profile?.language||'Set'}</Link>}/>
+          <div className="grid grid-cols-2 gap-3 mt-4">
+            <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">MY GOAL</p><p className="text-sm font-extrabold mt-1">{profile?.goal||'Not set'}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Your roadmap is built for this goal</p></div><div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">TIMELINE</p><p className="text-sm font-extrabold mt-1">{profile?.duration||'Not set'}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Roadmap length from your profile</p></div>
+          </div>
+          <p className="text-[13px] font-medium text-[#5B6472] dark:text-slate-300 mt-4">✓ Daily reminder at {s.reminder_time||'18:00'} · {profile?.time_per_day||'daily time not set'} every day</p>
         </Card>
         <Card title="APPEARANCE" icon={I.palette({width:18,height:18})} summary={(theme==="dark"?"Dark":"Light")+" theme · "+fontSize+" font"} actionLabel="Reset appearance" onAction={()=>{setTheme('light'); setFontSize('medium');}} >
           <div className="flex items-center gap-3 py-3 border-b border-[#EDE9FE] dark:border-white/5"><div className="flex-1"><p className="text-sm font-semibold">Theme</p><p className="text-xs text-[#5B6472] dark:text-slate-400">Light or dark</p></div>
             <div className="flex rounded-full bg-[#EDE9FE] dark:bg-white/10 p-1">{['light','dark'].map(m=><button key={m} onClick={()=>setTheme(m)} className={"px-3.5 py-1.5 rounded-full text-[13px] font-bold capitalize "+(theme===m?'bg-[#7C3AED] text-white':'text-[#5B6472] dark:text-slate-300')}>{m}</button>)}</div></div>
           <div className="flex items-center gap-3 py-3"><div className="flex-1"><p className="text-sm font-semibold">Font size</p></div>
             <div className="flex rounded-full bg-[#EDE9FE] dark:bg-white/10 p-1">{['small','medium','large'].map(m=><button key={m} onClick={()=>setFontSize(m)} className={"px-3 py-1.5 rounded-full text-[13px] font-bold capitalize "+(fontSize===m?'bg-[#7C3AED] text-white':'text-[#5B6472] dark:text-slate-300')}>{m}</button>)}</div></div>
+          <div className="grid grid-cols-2 gap-3 mt-3">
+            <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">THEME</p><p className="text-sm font-extrabold mt-1">{theme==='dark'?'Dark':'Light'}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Lavender & violet in both themes</p></div><div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">FONT SIZE</p><p className="text-sm font-extrabold mt-1">{fontSize}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Applies across the whole app</p></div>
+          </div>
+          <p className="text-[13px] font-medium text-[#5B6472] dark:text-slate-300 mt-4">✓ Appearance is saved on this device and applies instantly</p>
         </Card>
         <Card title="PERMISSIONS" icon={I.check({width:18,height:18})} summary={permOn+" of "+permKeys.length+" permissions allowed"} actionLabel="Allow notifications" onAction={requestNotif}>
           <Row title="Notifications" sub="Allow reminders and reports" value={t('perm_notif')} onToggle={v=>update({perm_notif:v})}/>
           <Row title="Camera" sub="For your profile photo" value={t('perm_cam',false)} onToggle={v=>update({perm_cam:v})}/>
           <Row title="Microphone" sub="For voice chat" value={t('perm_mic',false)} onToggle={v=>update({perm_mic:v})}/>
+          <div className="grid grid-cols-2 gap-3 mt-4">
+            <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">ALLOWED</p><p className="text-sm font-extrabold mt-1">{permOn+' of '+permKeys.length}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Permissions you have allowed</p></div><div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">VOICE CHAT</p><p className="text-sm font-extrabold mt-1">{t('perm_mic',false)?'On':'Off'}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Microphone for speaking to Hunar</p></div>
+          </div>
+          <p className="text-[13px] font-medium text-[#5B6472] dark:text-slate-300 mt-4">✓ You can turn any permission off here anytime</p>
         </Card>
         <Card title="SUPPORT" icon={I.headset({width:18,height:18})} summary="Hunar version 1.0 · Customer Service available" actionLabel={showFaq?"Hide help & FAQs":"Help & FAQs"} onAction={()=>setShowFaq(!showFaq)}>
           <div className="py-1"><CSBlock/></div>
@@ -141,8 +153,8 @@ export default function Settings(){
           <Row title="About Hunar" sub="Version 1.0"/>
         </Card>
         <div className="flex gap-3 md:col-span-2">
-          <button onClick={()=>{ clearAuth(); nav('/login') }} className="flex-1 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] font-bold py-3 rounded-full text-sm">Log out</button>
-          <button onClick={()=>{ if(confirmDel){ clearAuth(); nav('/login') } else { setConfirmDel(true); setTimeout(()=>setConfirmDel(false),4000) } }} className="flex-1 bg-red-600 text-white font-bold py-3 rounded-full text-sm">{confirmDel?'Tap again to confirm delete':'Delete account'}</button>
+          <button onClick={()=>{ clearAuth(); nav('/login') }} className="flex-1 bg-[#DDD6FE] dark:bg-[#6D28D9]/50 border border-[#A78BFA] dark:border-[#8B5CF6]/60 text-[#4C1D95] dark:text-violet-100 hover:bg-[#CFC4FE] dark:hover:bg-[#6D28D9]/70 shadow-sm shadow-violet-300/50 font-bold py-3 rounded-full text-sm transition">Log out</button>
+          <button onClick={()=>{ if(confirmDel){ clearAuth(); nav('/login') } else { setConfirmDel(true); setTimeout(()=>setConfirmDel(false),4000) } }} className="flex-1 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 text-red-600 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/30 font-bold py-3 rounded-full text-sm transition">{confirmDel?'Tap again to confirm delete':'Delete account'}</button>
         </div>
     </div>
   </div>
