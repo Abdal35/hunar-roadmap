@@ -9,8 +9,10 @@ function Toggle({on,onChange}){ return <button type="button" role="switch" aria-
 function SRow({title,sub,value,onToggle}){ return <div className="flex items-center gap-3 py-3 border-b border-[#EDE9FE] dark:border-white/5 last:border-0">
   <div className="flex-1 min-w-0"><p className="text-sm font-semibold">{title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{sub}</p></div>
   <Toggle on={!!value} onChange={onToggle}/></div> }
-function Section({title,children}){ return <section className={adminCard+" p-5 h-full"}>
-  <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">{title}</h2>{children}</section> }
+function Section({title,children}){ return <section className={adminCard+" p-5 h-full flex flex-col"}>
+  <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">{title}</h2>
+  <div className="flex-1">{children}</div>
+  <button type="submit" className={btnPrimary+" mt-4 self-start"}>Save</button></section> }
 
 export default function AdminSettings(){
   const {theme,setTheme}=useTheme(); const user=getUser(); const nav=useNavigate();
@@ -20,11 +22,11 @@ export default function AdminSettings(){
   useEffect(()=>{ api.adminIntegrations().then(setInteg).catch(()=>setIntegErr(true));
     api.adminSiteSettings().then(setSite).catch(()=>{}) },[]);
   const setS=(k,v)=>setSite(x=>({...x,[k]:v}));
-  const saveSite=async(e)=>{ e.preventDefault(); setSmsg('');
+  const saveSite=async(e)=>{ e?.preventDefault(); setSmsg('');
     try{ const d=await api.adminSaveSiteSettings(site); setSite(d);
       setSmsg('Saved — the website and admin panel use these settings now.'); }
     catch(e2){ setSmsg(e2.message||'Save failed') } };
-  const saveInteg=async(e)=>{ e.preventDefault(); setImsg('');
+  const saveInteg=async(e)=>{ e?.preventDefault(); setImsg('');
     try{ const d=await api.adminSaveIntegrations(integ); setInteg({...d,smtp_password:'',tavily_api_key:''});
       setImsg('Saved. Email reset, Google sign-in and live search use these settings now.'); }
     catch(e2){ setImsg(e2.message||'Save failed') } };
@@ -34,10 +36,21 @@ export default function AdminSettings(){
       setMsg('Password changed on the server.'); setPw({current:'',next:'',confirm:''}); }
     catch(e2){ setMsg(e2.message||'Change failed') } };
   const setI=(k,v)=>setInteg(x=>({...x,[k]:v}));
+  const [amsg,setAmsg]=useState('');
+  const saveAll=async()=>{ setAmsg('');
+    try{ if(site){ const d=await api.adminSaveSiteSettings(site); setSite(d); }
+      if(integ){ const d=await api.adminSaveIntegrations(integ); setInteg({...d,smtp_password:'',tavily_api_key:''}); }
+      setAmsg('All settings saved — the website and admin panel use them now.'); }
+    catch(e2){ setAmsg(e2.message||'Save failed') } };
   return <AdminPage>
     <AdminHeader eyebrow="ADMIN · SETTINGS" title="Admin Settings" subtitle="Every system setting is handled from here — security, email, Google sign-in, live search and appearance.">
-      <StatusPill tone={integ?.tavily_key_set?'ok':'warn'}>Live search {integ?.tavily_key_set?'on':'off'}</StatusPill>
+      <span className="flex items-center gap-2">
+        <StatusPill tone={integ?.tavily_key_set?'ok':'warn'}>Live search {integ?.tavily_key_set?'on':'off'}</StatusPill>
+        <button type="button" onClick={saveAll} className={btnPrimary}>Save all settings</button>
+      </span>
     </AdminHeader>
+    {amsg && <p className="text-emerald-600 text-sm font-semibold mt-3">{amsg}</p>}
+    {smsg && <p className="text-emerald-600 text-sm font-semibold mt-3">{smsg}</p>}
     {integErr && <p className="text-xs text-amber-600 font-semibold mt-3">Backend not reachable — integration settings could not be loaded.</p>}
 
     <div className="grid md:grid-cols-2 gap-4 md:gap-6 mt-4 md:mt-6 items-stretch">
@@ -66,6 +79,7 @@ export default function AdminSettings(){
           <div className="min-w-0"><p className="text-sm font-extrabold truncate">{user?.name||user?.username||'Admin'}</p>
           <p className="text-xs text-[#5B6472] dark:text-slate-400 truncate">{user?.email||'Administrator'} · Admin account</p></div>
         </div>
+        <button type="button" onClick={()=>{ setTheme(theme); setAmsg('Appearance saved.'); }} className={btnPrimary+" mt-4 self-start"}>Save</button>
         <div className="flex gap-3 mt-auto pt-4">
           <Link to="/" className={btnGhost+" flex-1"}>← Back to user app</Link>
           <button onClick={()=>{ clearAuth(); nav('/admin/login') }} className={btnPrimary+" flex-1"}>Log out of admin</button>
@@ -120,11 +134,6 @@ export default function AdminSettings(){
           </select></Field></div>
           <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-3">Admin appearance uses the theme control above — the same lavender/violet theme as the website.</p>
         </Section>
-        <Section title="SAVE WEBSITE & ADMIN SETTINGS">
-          <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-2">All settings on this page are real and take effect on the live website and admin panel as soon as you save.</p>
-          <button className={btnPrimary+" mt-4"}>Save all settings</button>
-          {smsg && <p className="text-emerald-600 text-sm font-semibold mt-3">{smsg}</p>}
-        </Section>
       </div>
     </form>}
 
@@ -147,7 +156,7 @@ export default function AdminSettings(){
             placeholder={integ.smtp_password_set?'Saved — blank keeps it':'Email app password'} className={adminInput}/></Field>
           <Field label="Google Client ID"><input value={integ.google_client_id||''} onChange={e=>setI('google_client_id',e.target.value)} placeholder="Google OAuth Client ID" className={adminInput}/></Field>
         </div>
-        <button className={btnPrimary+" mt-4"}>Save settings</button>
+        <button className={btnPrimary+" mt-4"}>Save</button>
       </form>
       {imsg && <p className="text-emerald-600 text-sm font-semibold mt-3">{imsg}</p>}
     </section>}
@@ -161,7 +170,7 @@ export default function AdminSettings(){
       <form onSubmit={saveInteg} className="mt-4 flex flex-col sm:flex-row gap-3">
         <input type="password" autoComplete="new-password" value={integ.tavily_api_key||''} onChange={e=>setI('tavily_api_key',e.target.value)}
           placeholder={integ.tavily_key_set?'Tavily API Key (saved — blank keeps it)':'Tavily API Key (tvly-...)'} className={adminInput+" flex-1"}/>
-        <button className={btnPrimary}>Save Tavily key</button>
+        <button className={btnPrimary}>Save</button>
       </form>
       {imsg && <p className="text-emerald-600 text-sm font-semibold mt-3">{imsg}</p>}
     </section>}
