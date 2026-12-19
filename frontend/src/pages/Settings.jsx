@@ -56,15 +56,10 @@ export default function Settings(){
   // Real browser permission request for notifications.
   const requestNotif=async()=>{ try{ if('Notification' in window){ const r=await Notification.requestPermission(); update({perm_notif:r==='granted'}); } }catch(e){} };
   return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
-    <div className="md:hidden">
-      <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">MY ACCOUNT · PREFERENCES</p>
-      <h1 className="text-[26px] font-extrabold mt-1 mb-4">Settings</h1>
-      <p className="text-xs text-[#5B6472] dark:text-slate-400 -mt-2 mb-4">Settings are saved on this device (localStorage) — there is no backend for settings yet.</p>
-    </div>
-    <div className="hidden md:flex bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-4 py-3.5 shadow-sm items-center gap-x-3 mb-6">
-      <img src="/assets/hunar-logo-symbol.png" alt="" className="w-10 h-10 object-contain shrink-0"/>
-      <div className="flex-1 min-w-0"><h1 className="text-[22px] font-extrabold leading-tight truncate">Settings</h1>
-        <p className="text-[13px] text-[#5B6472] dark:text-slate-400 truncate">My account · Preferences — saved on this device</p></div>
+    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2 mb-4 md:mb-6">
+      <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
+      <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Settings</h1>
+        <p className="text-xs md:text-[13px] text-[#5B6472] dark:text-slate-400 truncate">My account · Preferences — saved on this device</p></div>
     </div>
     <div className="grid md:grid-cols-2 gap-4 md:gap-6 md:items-stretch">
         <Card title="ACCOUNT" icon={I.user({width:18,height:18})} summary={(user?.username?'@'+user.username+' · ':'')+planName} actionLabel="Edit profile" actionTo="/profile/complete">
