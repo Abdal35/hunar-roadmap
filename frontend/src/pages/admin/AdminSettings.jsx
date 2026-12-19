@@ -141,6 +141,23 @@ export default function AdminSettings(){
             <Field label="Login lock (minutes)"><input type="number" min="1" max="1440" value={site.login_lockout_minutes} onChange={e=>setS('login_lockout_minutes',Number(e.target.value))} className={adminInput}/></Field>
             <Field label="Reset code valid (minutes)"><input type="number" min="5" max="120" value={site.reset_code_minutes} onChange={e=>setS('reset_code_minutes',Number(e.target.value))} className={adminInput}/></Field>
           </div>
+          <div className="grid grid-cols-2 gap-3 mt-4">
+            <div className="rounded-2xl bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-white/10 p-3.5">
+              <p className="text-[11px] font-extrabold tracking-wide text-[#7C3AED] dark:text-[#8B5CF6]">LOGIN PROTECTION</p>
+              <p className="text-lg font-extrabold mt-1">{site.login_max_tries} tries</p>
+              <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">Then login locks for {site.login_lockout_minutes} minutes — even the correct password waits.</p>
+            </div>
+            <div className="rounded-2xl bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-white/10 p-3.5">
+              <p className="text-[11px] font-extrabold tracking-wide text-[#7C3AED] dark:text-[#8B5CF6]">PASSWORD RULE</p>
+              <p className="text-lg font-extrabold mt-1">{site.min_password_length}+ characters</p>
+              <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">New and reset passwords must be at least this long.</p>
+            </div>
+          </div>
+          <div className="mt-4 space-y-2.5 text-xs text-[#5B6472] dark:text-slate-400">
+            <p className="flex gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] mt-1.5 shrink-0"/><span>Forgot-password codes stay valid for {site.reset_code_minutes} minutes, then a new code must be requested.</span></p>
+            <p className="flex gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] mt-1.5 shrink-0"/><span>These rules protect both user and admin logins, and apply as soon as you save.</span></p>
+          </div>
+          <p className="mt-4 rounded-xl bg-[#EDE9FE] dark:bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-[#5B21B6] dark:text-slate-200">Now: password {site.min_password_length}+ chars · lock after {site.login_max_tries} tries for {site.login_lockout_minutes} min · reset code {site.reset_code_minutes} min</p>
         </Section>
         <Section title="ADMIN PANEL">
           <div className="mt-4"><Field label="Page after admin login"><select value={site.admin_default_page} onChange={e=>setS('admin_default_page',e.target.value)} className={adminInput}>
