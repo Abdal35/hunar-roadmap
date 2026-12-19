@@ -2,7 +2,22 @@
 
 ![Hunar Roadmap project poster](docs/project-poster.jpg)
 
-**Final Year Project** · Muhammad Abdal · Supervisor: Dr. Tanvir Ali
+<p align="center">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" />
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-6-646CFF?style=for-the-badge&logo=vite&logoColor=white" />
+  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" />
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-Python-009688?style=for-the-badge&logo=fastapi&logoColor=white" />
+  <img alt="Python" src="https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&logo=python&logoColor=white" />
+  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-Database-003B57?style=for-the-badge&logo=sqlite&logoColor=white" />
+  <img alt="Qwen3" src="https://img.shields.io/badge/Qwen3--1.7B-LoRA_Fine--tuned-7C3AED?style=for-the-badge" />
+  <img alt="Groq" src="https://img.shields.io/badge/Groq-LLM_API-F55036?style=for-the-badge" />
+  <img alt="Gemini" src="https://img.shields.io/badge/Gemini-LLM_API-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white" />
+  <img alt="Claude" src="https://img.shields.io/badge/Claude-LLM_API-D97757?style=for-the-badge" />
+  <img alt="Tavily" src="https://img.shields.io/badge/Tavily-Live_Search-111827?style=for-the-badge" />
+  <img alt="JWT" src="https://img.shields.io/badge/JWT-Auth-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white" />
+</p>
+
+<p align="center"><b>Chat-first AI career coach</b> — tell it your goal, get a complete day-by-day learning roadmap with real study links, video lectures, assignments and daily progress tracking.</p>
 
 Hunar Roadmap is a chat-first career-coach web app. The website opens on
 **Chat**. The user logs in (or registers), completes their profile — by
@@ -20,7 +35,56 @@ LLM and **saved to the database** for reuse. Maximum output, minimum input.
 **Chat-first rule:** everything (profile, roadmap, tasks, progress) is
 managed through chat. Only Settings is a separate management page.
 
-![All pages overview](docs/all-pages-poster.jpg)
+## How it works — in simple words
+
+1. **You open the website** and land straight on the Chat page, like a
+   messaging app. No complicated menus to learn.
+2. **You log in** (or create an account in seconds). Google sign-in and
+   forgot-password by email code are built in.
+3. **You tell Hunar your goal** — for example "I want to become a Web
+   Developer in 3 months, I can study 2 hours a day". If anything is
+   missing, the agent asks you simple questions in chat, the same way a
+   human counsellor would.
+4. **Hunar checks its roadmap library first.** Around 22 common roadmaps
+   are already prepared and stored in the database, so most users get
+   their roadmap instantly — no waiting and almost no AI cost. The
+   roadmap is adjusted to your level, timeframe and daily study time.
+5. **If your roadmap is not in the library**, the AI model builds a brand
+   new one for exactly the timeframe you asked for, and it is saved in
+   the database so the next user with the same goal gets it instantly.
+6. **Every day has one clear topic** with: what you will learn, a video
+   lecture link, study material links (exact topic pages found by live
+   web search — never a homepage), and a small assignment.
+7. **You study, submit your assignment** (file, picture or link) and mark
+   the day done. Your progress, streak and daily report update
+   automatically, and a gentle reminder appears if a task is pending.
+8. **An admin panel** runs the whole system behind the scenes: users,
+   roadmap library, AI providers and keys, reports and every website
+   setting — all manageable from mobile or desktop.
+
+### Flow diagram
+
+```mermaid
+flowchart TD
+    A["User opens website, Chat page"] --> B{"Logged in?"}
+    B -- No --> C["Login / Register"]
+    C --> D{"Profile complete?"}
+    B -- Yes --> D
+    D -- No --> E["Fill profile yourself<br/>OR agent questions in chat"]
+    E --> F["User asks for a roadmap<br/>goal + timeframe + daily hours"]
+    D -- Yes --> F
+    F --> G{"Roadmap in library?"}
+    G -- Yes --> H["Serve library roadmap<br/>customised to profile<br/>no LLM call, fast, near-zero tokens"]
+    G -- No --> I["Generate with active LLM<br/>exact asked timeframe"]
+    I --> J["Live-search each day topic<br/>exact page + video links"]
+    J --> K["Save new roadmap to DB<br/>for reuse"]
+    H --> L["Roadmap page: week by week,<br/>one topic per day"]
+    K --> L
+    L --> M["Daily task, submit assignment,<br/>progress + daily report"]
+    M --> N{"Task pending?"}
+    N -- Yes --> O["Reminder popup + header bar"]
+    N -- No --> P["Continue next day"]
+```
 
 ---
 
@@ -38,6 +102,19 @@ managed through chat. Only Settings is a separate management page.
 | **Admin panel** | Dashboard with real charts, Users CRUD, Roadmap Library, Providers, Reports, full Settings |
 | **Security** | Login lockout (tries left, 4th wrong try locks 1 hour), parameterized SQL, security headers, Fernet-encrypted provider keys, JWT auth |
 | **Auth extras** | Forgot password via 6-digit email code, Sign in with Google (shown only when configured — no dead buttons) |
+
+## Why it is built this way
+
+| Principle | What it means in practice |
+|---|---|
+| **Fast for the user** | Library roadmaps are served from the database in milliseconds; the AI is only called when a roadmap truly does not exist yet |
+| **Low cost / fewer tokens** | Maximum output from minimum input — common roadmaps are reused and customised instead of regenerated for every user |
+| **Real links, never invented** | Study and video links come from live web search at generation time and point to the exact topic page or video; the model copies links, it does not make them up |
+| **Exact timeframe** | Ask for 4 weeks, 6 weeks, 3 months — the roadmap is built and rescaled to exactly that duration, in English or Roman Urdu |
+| **Nothing fake** | Every button works, every number on dashboards is computed from real data, and unconfigured features are hidden instead of shown dead |
+| **Secure by default** | Login lockout with tries left, encrypted provider keys that are never shown back, parameterized SQL, strict security headers |
+| **Premium on both screens** | Mobile feels like an app (bottom bar, side drawer); desktop feels like a website (slim icon rail); same violet/lavender theme in light and dark mode |
+| **Easy to extend** | A new AI model is added from the admin panel by pasting a key — no code change, no restart |
 
 ## User side
 
@@ -161,30 +238,6 @@ flowchart TB
     ROUTER --> HUNAR
     API <--> DB
     ENGINE <--> DB
-```
-
-## Flow diagram — how a roadmap is made
-
-```mermaid
-flowchart TD
-    A["User opens website, Chat page"] --> B{"Logged in?"}
-    B -- No --> C["Login / Register"]
-    C --> D{"Profile complete?"}
-    B -- Yes --> D
-    D -- No --> E["Fill profile yourself<br/>OR agent questions in chat"]
-    E --> F["User asks for a roadmap<br/>goal + timeframe + daily hours"]
-    D -- Yes --> F
-    F --> G{"Roadmap in library?"}
-    G -- Yes --> H["Serve library roadmap<br/>customised to profile<br/>no LLM call, fast, near-zero tokens"]
-    G -- No --> I["Generate with active LLM<br/>exact asked timeframe"]
-    I --> J["Live-search each day topic<br/>exact page + video links"]
-    J --> K["Save new roadmap to DB<br/>for reuse"]
-    H --> L["Roadmap page: week by week,<br/>one topic per day"]
-    K --> L
-    L --> M["Daily task, submit assignment,<br/>progress + daily report"]
-    M --> N{"Task pending?"}
-    N -- Yes --> O["Reminder popup + header bar"]
-    N -- No --> P["Continue next day"]
 ```
 
 ## Model & dataset
