@@ -88,15 +88,6 @@ export default function Shell({showNew, onNew}){
   const nav=useNavigate();
   useEffect(()=>setDrawer(false),[loc.pathname]);
   const isChat = loc.pathname==='/';
-  const openChatHistory=()=>{
-    setDrawer(false);
-    if(loc.pathname!=='/'){
-      nav('/');
-      setTimeout(()=>window.dispatchEvent(new Event('hunar:history')),350);
-    } else {
-      window.dispatchEvent(new Event('hunar:history'));
-    }
-  };
   return <div className="flex h-screen overflow-hidden bg-[#EDE9FE] dark:bg-[#0A0A14] text-[#1E1B4B] dark:text-slate-100">
     {/* Desktop rail */}
     <aside className="hidden md:flex w-[66px] shrink-0 flex-col items-center py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-r border-[#DDD6FE] dark:border-[#262640]">
@@ -104,7 +95,6 @@ export default function Shell({showNew, onNew}){
       {NAV.map(n=><NavLink key={n.to} to={n.to} end={n.end} title={n.label}
         className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] shadow-sm':'text-[#5B6472] dark:text-slate-400 hover:bg-white/50')}>{n.icon({})}</NavLink>)}
       <div className="flex-1"/>
-      {loc.pathname==='/' && !chatting && <button data-testid="rail-history" onClick={openChatHistory} title="Chat history" aria-label="Chat history" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.history({})}</button>}
       <button onClick={()=>setCsOpen(true)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
       <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
     </aside>
@@ -112,6 +102,7 @@ export default function Shell({showNew, onNew}){
       {/* Mobile top bar */}
       <header className="md:hidden flex items-center justify-center relative px-4 py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-b border-[#DDD6FE] dark:border-[#262640] shrink-0">
         <button aria-label="Menu" onClick={()=>setDrawer(true)} className="absolute left-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.menu({})}</button>
+        {loc.pathname==='/' && !chatting && <button data-testid="chats-button-mobile" onClick={()=>window.dispatchEvent(new Event('hunar:history'))} title="Chats" aria-label="Chats" className="absolute left-14 flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/70 dark:bg-[#2E1065] border border-[#DDD6FE] dark:border-[#262640] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{I.menu({width:15,height:15})} Chats</button>}
         <span className="flex items-center gap-2 font-extrabold text-[17px]"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 object-contain"/>{siteName}</span>
       </header>
       {site?.announcement_text && <div className="shrink-0 bg-[#7C3AED] text-white text-center text-[13px] font-semibold px-4 py-2">{site.announcement_text}</div>}
@@ -123,7 +114,7 @@ export default function Shell({showNew, onNew}){
           <NavLink key={n.to} to={n.to} end={n.end} className={({isActive})=>"w-[52px] h-[52px] rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#5B6472] dark:text-slate-400')}>{n.icon({width:22,height:22})}</NavLink>))}
       </nav>
     </div>
-    {/* Mobile drawer — Chat History + Customer Service only, closes on outside click */}
+    {/* Mobile drawer — Customer Service only, closes on outside click */}
     {drawer && <>
       <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={()=>setDrawer(false)}/>
       <div className="fixed left-0 top-0 bottom-0 w-[272px] bg-white dark:bg-[#151522] z-40 p-3 md:hidden shadow-2xl rounded-r-[20px]">
@@ -133,11 +124,6 @@ export default function Shell({showNew, onNew}){
           <button aria-label="Close menu" onClick={()=>setDrawer(false)} className="w-8 h-8 flex items-center justify-center text-[#5B6472] dark:text-slate-400">{I.x({width:18,height:18})}</button>
         </div>
         <div className="h-px bg-[#EDE9FE] dark:bg-[#262640] mx-1.5 mb-2.5"/>
-        {loc.pathname==='/' && !chatting && <button data-testid="drawer-history" onClick={openChatHistory} className="w-full flex items-center gap-3 px-2.5 py-[11px] rounded-xl hover:bg-[#EDE9FE]/60 dark:hover:bg-white/10">
-          <span className="w-10 h-10 rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.history({width:20,height:20})}</span>
-          <span className="flex-1 text-left text-[15.5px] font-semibold text-[#1E1B4B] dark:text-slate-100">Chat History</span>
-          <span className="text-[#94A3B8] shrink-0">{I.chevronRight({width:18,height:18})}</span>
-        </button>}
         <CSBlock/>
       </div>
     </>}
