@@ -166,6 +166,38 @@ export default function AdminSettings(){
             <option value="/admin/reports">Reports</option><option value="/admin/settings">Settings</option>
           </select></Field></div>
           <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-3">Admin appearance uses the theme control above — the same lavender/violet theme as the website.</p>
+          <div className="grid grid-cols-2 gap-3 mt-4">
+            <div className="rounded-2xl bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-white/10 p-3.5">
+              <p className="text-[11px] font-extrabold tracking-wide text-[#7C3AED] dark:text-[#8B5CF6]">ADMIN ACCOUNT</p>
+              <p className="text-lg font-extrabold mt-1 truncate">{user?.name||user?.username||'Admin'}</p>
+              <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5 truncate">{user?.email||'Administrator'}</p>
+            </div>
+            <div className="rounded-2xl bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-white/10 p-3.5">
+              <p className="text-[11px] font-extrabold tracking-wide text-[#7C3AED] dark:text-[#8B5CF6]">PANEL THEME</p>
+              <p className="text-lg font-extrabold mt-1 capitalize">{theme}</p>
+              <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">Same lavender/violet theme as the user website.</p>
+            </div>
+          </div>
+          <p className="mt-4 rounded-xl bg-[#EDE9FE] dark:bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-[#5B21B6] dark:text-slate-200">Now: after login opens {({'/admin':'Dashboard','/admin/users':'Users','/admin/roadmaps':'Library','/admin/providers':'Providers','/admin/reports':'Reports','/admin/settings':'Settings'})[site.admin_default_page]||'Dashboard'} · theme {theme}</p>
+        </Section>
+        <Section title="SYSTEM STATUS">
+          <div className="grid grid-cols-2 gap-3 mt-4">
+            {[
+              ['REGISTRATION', site.registration_open?'Open':'Closed', site.registration_open?'New users can create an account.':'New account creation is blocked.'],
+              ['GOOGLE SIGN-IN', site.google_signin_enabled?(integ?.google_client_id?'On':'On — no Client ID'):'Off', integ?.google_client_id?'Google Client ID is saved below.':'Add the Google Client ID below to enable it.'],
+              ['EMAIL RESET', site.forgot_password_enabled?(integ?.smtp_password_set?'On':'On — email not set'):'Off', integ?.smtp_password_set?'Email app password is saved below.':'Add email settings below to send codes.'],
+              ['LIVE SEARCH', site.live_search_enabled?(integ?.tavily_key_set?'On':'On — no key'):'Off', integ?.tavily_key_set?'Tavily key is saved below.':'Add the Tavily key below for real links.'],
+            ].map(([k,v,sub])=><div key={k} className="rounded-2xl bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-white/10 p-3.5">
+              <p className="text-[11px] font-extrabold tracking-wide text-[#7C3AED] dark:text-[#8B5CF6]">{k}</p>
+              <p className="text-lg font-extrabold mt-1">{v}</p>
+              <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{sub}</p>
+            </div>)}
+          </div>
+          <div className="mt-4 space-y-2.5 text-xs text-[#5B6472] dark:text-slate-400">
+            <p className="flex gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] mt-1.5 shrink-0"/><span>Every switch here is real — change it in its own box above, then Save. This box shows the current state at a glance.</span></p>
+            <p className="flex gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] mt-1.5 shrink-0"/><span>Saved keys and passwords are never shown — blank fields keep the saved secret.</span></p>
+          </div>
+          <p className="mt-4 rounded-xl bg-[#EDE9FE] dark:bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-[#5B21B6] dark:text-slate-200">Now: registration {site.registration_open?'open':'closed'} · reminders {site.reminders_enabled?'on':'off'} · live search {site.live_search_enabled?'on':'off'} · site “{site.site_name||'Hunar'}”</p>
         </Section>
       </div>
     </form>}
