@@ -269,7 +269,7 @@ export default function Home(){
         <div className="relative shrink-0" ref={modelRef}>
           <button type="button" onClick={()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setModelOpen(!modelOpen); setPlusOpen(false); }} title="Switch model" aria-label="Switch model" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.sparkles({width:20,height:20})}</button>
           {modelOpen && <div className="absolute bottom-[52px] max-md:-right-[106px] md:right-0 w-[min(300px,calc(100vw-32px))] md:w-[270px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">
-            <span className="md:hidden absolute -bottom-[7px] right-[121px] w-3.5 h-3.5 bg-white dark:bg-[#151522] border-r border-b border-[#DDD6FE] dark:border-[#262640] rotate-45"/>
+            <span data-testid="model-tail" className="absolute -bottom-[7px] right-[120px] md:right-[14px] w-3.5 h-3.5 bg-white dark:bg-[#151522] border-r border-b border-[#DDD6FE] dark:border-[#262640] rotate-45"/>
             <p className="px-3 pt-2 pb-1.5 text-xs font-bold uppercase tracking-wide text-[#5B6472] dark:text-slate-400">Model</p>
             {models.length===0 ? <p className="px-3 pb-2.5 text-[13px] text-[#5B6472] dark:text-slate-400">No model is configured yet. Add one in the Admin Panel.</p> :
               models.map(m=><button key={m.id} type="button" onClick={()=>pickModel(m.id)} className={"w-full flex items-center gap-2.5 text-left px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10 "+(m.id===providerId?'bg-[#EDE9FE]/70 dark:bg-white/10':'')}>
