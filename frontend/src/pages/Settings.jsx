@@ -88,6 +88,21 @@ export default function Settings(){
           <Row title="Save chat history" sub="Keep your past chats" value={t('save_history')} onToggle={v=>update({save_history:v})}/>
           <Row title="Share anonymous usage data" sub="Help improve Hunar" value={t('usage',false)} onToggle={v=>update({usage:v})}/>
           <Row title="Download my data" sub="Get a copy of your profile and settings" action={<button type="button" onClick={downloadData} className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Download</button>}/>
+          <div className="grid grid-cols-2 gap-3 mt-4">
+            <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3">
+              <p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">CHAT HISTORY</p>
+              <p className="text-sm font-extrabold mt-1">{t('save_history')?'Saved':'Not saved'}</p>
+              <p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">{t('save_history')?'Past chats stay in your history':'Past chats are not kept'}</p>
+            </div>
+            <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3">
+              <p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">USAGE DATA</p>
+              <p className="text-sm font-extrabold mt-1">{t('usage',false)?'Shared':'Not shared'}</p>
+              <p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">{t('usage',false)?'Anonymous data helps improve Hunar':'Nothing is shared'}</p>
+            </div>
+          </div>
+          <ul className="mt-4 space-y-2">
+            {['Your settings are saved on this device','Download a copy of your data anytime','You control history and sharing above'].map(x=><li key={x} className="flex items-start gap-2 text-[13px] font-medium text-[#5B6472] dark:text-slate-300"><span className="mt-0.5 w-[18px] h-[18px] rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.check({width:11,height:11})}</span><span>{x}</span></li>)}
+          </ul>
         </Card>
         <Card title="LEARNING" icon={I.library({width:18,height:18})} summary={profile?.goal?("Goal: "+profile.goal):"No goal set yet"} actionLabel="Edit learning profile" actionTo="/profile/complete">
           <Row title="Daily goal" sub={profile?.time_per_day||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{profile?.time_per_day||'Set'}</Link>}/>
