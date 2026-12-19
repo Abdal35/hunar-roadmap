@@ -100,7 +100,7 @@ export default function Shell({showNew, onNew}){
       <div className="flex-1"/>
       <button onClick={()=>setCsOpen(true)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
       <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
-      {loggedIn && <button onClick={logout} title="Log out" aria-label="Log out" className="w-11 h-11 rounded-[13px] flex items-center justify-center mt-1.5 bg-[#EDE9FE] dark:bg-[#2E1065] border border-[#DDD6FE] dark:border-[#262640] text-[#7C3AED] dark:text-[#8B5CF6] hover:bg-[#F5F3FF] dark:hover:bg-[#3B1470] transition">{I.logout({})}</button>}
+      {loggedIn && <button onClick={logout} title="Log out" aria-label="Log out" className="w-11 h-11 rounded-[13px] flex items-center justify-center mt-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.logout({})}</button>}
     </aside>
     <div className="flex-1 min-w-0 flex flex-col relative">
       {/* Mobile top bar */}
