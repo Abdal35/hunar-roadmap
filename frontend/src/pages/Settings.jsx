@@ -68,25 +68,14 @@ export default function Settings(){
             <div className="flex-1 min-w-0"><p className="font-extrabold truncate">{user?.name||'Your name'}</p><p className="text-[12.5px] text-[#5B6472] dark:text-slate-400 truncate">{user?.username?'@'+user.username:'Username not set'}{user?.email?' · '+user.email:''}</p></div>
             <span className="text-[11px] font-extrabold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1 shrink-0">{planName}</span>
           </div>
-          <Row title="Name" sub={user?.name||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Edit profile</Link>}/>
-          <Row title="Username" sub={user?.username||'Not set'}/>
-          <Row title="Plan" sub={(user?.plan||'free')==='free'?'Free plan':'Pro plan'}/>
-          <Row title="Change password" sub="Reset it with an email code" action={<Link to="/forgot-password" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Change</Link>}/>
-          <div className="grid grid-cols-2 gap-3 mt-4">
-            <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3">
-              <p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">MY GOAL</p>
-              <p className="text-sm font-extrabold mt-1">{profile?.goal||'Not set yet'}</p>
-              <p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">{profile?.goal?(profile?.duration?profile.duration+' roadmap':'Roadmap goal'):'Set your goal in your profile'}</p>
-            </div>
-            <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3">
-              <p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">LEVEL</p>
-              <p className="text-sm font-extrabold mt-1">{profile?.level||'Not set yet'}</p>
-              <p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">{profile?.time_per_day?profile.time_per_day+' every day':'Daily time not set'}</p>
-            </div>
+          <Row title="Name" sub={user?.name||'Not set'} action={<Link to="/profile/complete" className="shrink-0 bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[12.5px] font-bold rounded-full px-3 py-1.5 hover:bg-[#DDD6FE] dark:hover:bg-[#3B1470] transition">Edit profile</Link>}/>
+          <Row title="Username" sub={user?.username||'Not set'} action={<Link to="/profile/complete" className="shrink-0 bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[12.5px] font-bold rounded-full px-3 py-1.5 hover:bg-[#DDD6FE] dark:hover:bg-[#3B1470] transition">Edit</Link>}/>
+          <Row title="Plan" sub={(user?.plan||'free')==='free'?'Free plan':'Pro plan'} action={<Link to="/profile" className="shrink-0 bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[12.5px] font-bold rounded-full px-3 py-1.5 hover:bg-[#DDD6FE] dark:hover:bg-[#3B1470] transition">View plan</Link>}/>
+          <Row title="Change password" sub="Reset it with an email code" action={<Link to="/forgot-password" className="shrink-0 bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[12.5px] font-bold rounded-full px-3 py-1.5 hover:bg-[#DDD6FE] dark:hover:bg-[#3B1470] transition">Change</Link>}/>
+          <div className="flex items-center gap-2.5 bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-2.5 mt-3">
+            <span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I.check({width:16,height:16})}</span>
+            <p className="text-[12.5px] font-semibold text-[#5B6472] dark:text-slate-300">{profile?.goal?('Goal: '+profile.goal+(profile?.level?' · '+profile.level:'')):'Set your goal and level in your profile'}</p>
           </div>
-          <ul className="mt-4 space-y-2">
-            {['Your account details stay in your profile','Change your password anytime with an email code','Edit your profile to update goal and level'].map(x=><li key={x} className="flex items-start gap-2 text-[13px] font-medium text-[#5B6472] dark:text-slate-300"><span className="mt-0.5 w-[18px] h-[18px] rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.check({width:11,height:11})}</span><span>{x}</span></li>)}
-          </ul>
         </Card>
         <Card title="PLAN" icon={I.sparkles({width:18,height:18})} summary={"Current plan: "+planName} actionLabel="View my profile" actionTo="/profile">
           <PlanCard plan={user?.plan}/>

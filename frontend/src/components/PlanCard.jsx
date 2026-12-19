@@ -11,17 +11,15 @@ Pro lines stay honest (coming soon, nothing promised that does not exist). */
 const FREE_FEATURES = [
   'Personal day-by-day roadmap',
   'Chat with your roadmap agent',
-  'Daily tasks & progress report',
-  'Pending-task reminders',
+  'Daily tasks, progress & reminders',
 ];
 const PRO_FEATURES = [
   'Premium features — coming soon',
   'Payment will be required to upgrade',
-  'Price will be set by the owner',
 ];
 
 function FeatureList({ items }) {
-  return <ul className="mt-3 space-y-2">
+  return <ul className="mt-2.5 space-y-1.5">
     {items.map(f => <li key={f} className="flex items-start gap-2 text-[13px] font-medium text-[#5B6472] dark:text-slate-300">
       <span className="mt-0.5 w-[18px] h-[18px] rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.check({ width: 11, height: 11 })}</span>
       <span>{f}</span>
@@ -34,7 +32,7 @@ export default function PlanCard({ plan }) {
   const [msg, setMsg] = useState('');
   return <div className="h-full flex flex-col">
     <div className="grid sm:grid-cols-2 gap-3 flex-1">
-      <div className="rounded-2xl border border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#151522] p-4 h-full flex flex-col">
+      <div className="rounded-2xl border border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#151522] p-3.5 h-full flex flex-col">
         <div className="flex items-center justify-between gap-2">
           <p className="font-extrabold">Free</p>
           {current === 'free' && <span className="text-xs font-bold text-white bg-[#7C3AED] rounded-full px-2.5 py-1">Current plan</span>}
@@ -48,7 +46,7 @@ export default function PlanCard({ plan }) {
           </div>
         </div>
       </div>
-      <div className="rounded-2xl border border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#151522] p-4 h-full flex flex-col">
+      <div className="rounded-2xl border border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#151522] p-3.5 h-full flex flex-col">
         <div className="flex items-center justify-between gap-2">
           <p className="font-extrabold">Pro</p>
           <span className="text-xs font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1">Paid plan</span>
