@@ -193,6 +193,10 @@ export default function Home(){
 
   return <div className={"relative w-full max-w-[940px] mx-auto px-4 md:px-6 flex flex-col min-h-full "+(!chatting?'justify-center':'')}>
     {!chatting ? <>
+      {/* History before chatting starts: one top-right icon only. The
+          moment chatting starts this unmounts and the chatting header's
+          history button takes over — never both at once (no double). */}
+      <button data-testid="home-history" onClick={openHistory} title="Chat history" aria-label="Chat history" className="absolute top-3 right-4 md:top-4 md:right-6 z-20 w-10 h-10 rounded-full bg-[#E0D9F7] dark:bg-[#2E1065] border border-[#DDD6FE] dark:border-[#262640] shadow-sm text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center hover:bg-[#DDD6FE] dark:hover:bg-[#3B1470] transition">{I.history({width:19,height:19})}</button>
       <div className="text-center pb-1">
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-3.5"/>
         <div className="w-16 h-1 rounded-full mx-auto mb-2.5" style={{background:'linear-gradient(90deg,#7C3AED,#A78BFA)'}}/>
