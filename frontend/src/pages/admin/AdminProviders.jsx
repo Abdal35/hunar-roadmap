@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../api';
+import { AdminPage, AdminHeader } from '../../components/AdminUI';
 
 const card = 'bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-sm';
 const inputCls = 'w-full bg-[#F5F3FF] dark:bg-white/5 border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3 py-2.5 text-sm outline-none focus:border-[#7C3AED]';
@@ -157,10 +158,9 @@ export default function AdminProviders() {
   const activeProvider = data ? data.active_provider : 'groq';
   const presetByKey = (k) => presets.find((p) => p.key === k);
 
-  return <div className="w-full max-w-[1080px] mx-auto px-4 md:px-6 py-5 md:py-6">
-    <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">ADMIN · LLM</p>
-    <h1 className="text-[26px] font-extrabold mt-1">Providers</h1>
-    <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">Switch the model, add API keys, and add custom models. Chat and roadmap generation use the <b>active provider</b> — switching takes effect immediately, no restart. Keys are stored encrypted and are never shown.</p>
+  return <AdminPage>
+    <AdminHeader eyebrow="ADMIN · LLM PROVIDERS" title="Providers" subtitle="Models, API keys and custom models — all handled here." />
+    <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-3">Switch the model, add API keys, and add custom models. Chat and roadmap generation use the <b>active provider</b> — switching takes effect immediately, no restart. Keys are stored encrypted and are never shown.</p>
     {offline && <p className="text-xs text-amber-600 font-semibold mt-2">Backend not reachable.</p>}
     {msg && <div className={'mt-3 rounded-xl p-3.5 text-sm font-semibold ' + (msg.ok ? 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300' : 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300')}>{msg.text}</div>}
 
@@ -313,5 +313,5 @@ export default function AdminProviders() {
         </div>}
       </div>}
     </div>
-  </div>;
+  </AdminPage>;
 }

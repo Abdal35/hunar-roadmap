@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../api';
 import I from '../../components/icons';
+import { AdminPage, AdminHeader, StatCard, StatusPill, adminCard, btnPrimary } from '../../components/AdminUI';
 export default function AdminRoadmaps(){
   const [rows,setRows]=useState([]); const [offline,setOffline]=useState(false); const [loaded,setLoaded]=useState(false);
   const [view,setView]=useState(null); const [editing,setEditing]=useState(null);
@@ -16,18 +17,18 @@ export default function AdminRoadmaps(){
       setMsg('Saved.'); setEditing(null);
     }catch(e){ setMsg(e.network?'Backend not reachable — not saved.':(e.message||'Save failed')) } };
   const del=async(r)=>{ try{ await api.adminDeleteRoadmap(r.slug) }catch{ /* offline */ } setRows(rs=>rs.filter(x=>x.slug!==r.slug)); setConfirmDel(null); setView(null) };
-  return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
-    <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">ADMIN · ROADMAP LIBRARY</p>
-    <div className="flex items-center justify-between gap-3 mt-1"><h1 className="text-[26px] font-extrabold">Roadmaps</h1>
-      <button onClick={openAdd} className="bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2.5 rounded-full flex items-center gap-1.5">{I.plus({width:14,height:14})} Add roadmap</button></div>
+  return <AdminPage>
+    <AdminHeader eyebrow="ADMIN · ROADMAP LIBRARY" title="Roadmaps" subtitle="Pre-built roadmaps served to users — view, edit or add new ones.">
+      <button onClick={openAdd} className={btnPrimary}>{I.plus({width:14,height:14})} Add roadmap</button>
+    </AdminHeader>
     {offline && <p className="text-xs text-amber-600 font-semibold mt-1">Backend not reachable — no roadmaps to show right now. Please try again.</p>}
     {msg && <p className="text-green-600 text-sm font-semibold mt-2">{msg}</p>}
     {loaded && rows.length===0 && !offline && <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-4">No roadmaps in the library yet.</p>}
     <div className="grid grid-cols-3 gap-3 mt-4">
       {[['Roadmaps in library',rows.length],['Total times used',rows.reduce((a,r)=>a+(r.times_used||0),0)],['Most used',rows.slice().sort((a,b)=>(b.times_used||0)-(a.times_used||0))[0]?.title||'—']].map(([l,v])=>(
-        <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6] truncate">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
+        <StatCard key={l} label={l} value={v}/>))}
     </div>
-    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl mt-4 shadow-sm overflow-x-auto">
+    <div className="hidden md:block bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl mt-4 shadow-sm overflow-x-auto">
       <table className="w-full text-sm min-w-[640px]"><thead><tr className="text-left text-xs text-[#5B6472] dark:text-slate-400 border-b border-[#DDD6FE] dark:border-[#262640]">
         <th className="px-4 py-3">Title</th><th className="px-4 py-3">Slug</th><th className="px-4 py-3">Weeks</th><th className="px-4 py-3">Days</th><th className="px-4 py-3">Times used</th><th className="px-4 py-3">Actions</th></tr></thead>
       <tbody>{rows.map(r=><tr key={r.slug} className="border-b border-[#EDE9FE] dark:border-white/5 last:border-0 hover:bg-[#F5F3FF] dark:hover:bg-white/5">
@@ -39,6 +40,16 @@ export default function AdminRoadmaps(){
           <button onClick={()=>setConfirmDel(r)} title="Delete" className="w-8 h-8 rounded-lg bg-red-50 dark:bg-red-900/30 text-red-600 flex items-center justify-center">{I.trash({width:15,height:15})}</button>
         </div></td></tr>)}</tbody></table>
     </div>
+    {rows.length>0 && <div className="md:hidden space-y-3 mt-4">{rows.map(r=><div key={r.slug} className={adminCard+" p-4"}>
+      <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-extrabold break-words">{r.title}</p>
+      <p className="text-[13px] text-[#5B6472] dark:text-slate-400 break-all">{r.slug}</p></div>
+      <StatusPill tone="violet">{r.times_used} uses</StatusPill></div>
+      <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-2">{r.weeks} weeks · {r.days} days</p>
+      <div className="flex gap-2 mt-3">
+        <button onClick={()=>openView(r)} className="flex-1 bg-[#7C3AED] text-white font-bold py-2.5 rounded-full text-sm">View</button>
+        <button onClick={()=>openEdit(r)} className="flex-1 bg-[#EDE9FE] dark:bg-white/10 text-[#7C3AED] dark:text-[#8B5CF6] font-bold py-2.5 rounded-full text-sm">Edit</button>
+        <button onClick={()=>setConfirmDel(r)} className="px-4 bg-red-50 dark:bg-red-500/10 text-red-600 font-bold py-2.5 rounded-full text-sm">Delete</button>
+      </div></div>)}</div>}
     {confirmDel && <div className="fixed inset-0 z-50 flex items-center justify-center p-4"><div className="absolute inset-0 bg-black/40" onClick={()=>setConfirmDel(null)}/>
       <div className="relative bg-white dark:bg-[#151522] rounded-2xl p-5 w-full max-w-sm shadow-2xl"><h2 className="font-extrabold text-lg">Delete “{confirmDel.title}”?</h2>
         <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">This removes the roadmap from the library. Users already on it keep their copy.</p>
@@ -61,5 +72,5 @@ export default function AdminRoadmaps(){
         <div className="flex gap-2 mt-4"><button onClick={save} className="flex-1 bg-[#7C3AED] text-white font-bold py-3 rounded-full text-sm">Save roadmap</button>
         <button onClick={()=>setEditing(null)} className="flex-1 bg-[#EDE9FE] dark:bg-white/10 text-[#7C3AED] font-bold py-3 rounded-full text-sm">Cancel</button></div>
       </div></>}
-  </div>
+  </AdminPage>
 }
