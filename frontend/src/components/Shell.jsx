@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import I from './icons';
 import ReminderPopup from './ReminderPopup';
-import { clearAuth, getToken, getUser } from '../api';
+import { clearAuth, getToken } from '../api';
 
 // Customer Service contacts (provided by Muhammad, 2026-12-12). The values
 // themselves are never displayed — each row is just a tap target that opens
@@ -82,9 +82,8 @@ export default function Shell({showNew, onNew}){
   const [drawer,setDrawer]=useState(false);
   const [csOpen,setCsOpen]=useState(false);
   const [chatting,setChatting]=useState(false);
-  const [profileMenu,setProfileMenu]=useState(false);
-  const user=getUser(); const loggedIn=!!getToken();
-  const logout=()=>{ setProfileMenu(false); setDrawer(false); clearAuth(); nav('/login') };
+  const loggedIn=!!getToken();
+  const logout=()=>{ setDrawer(false); clearAuth(); nav('/login') };
   useEffect(()=>{ const h=(e)=>setChatting(!!e.detail?.chatting);
     window.addEventListener('hunar:chatting',h);
     return ()=>window.removeEventListener('hunar:chatting',h) },[]);
@@ -101,16 +100,7 @@ export default function Shell({showNew, onNew}){
       <div className="flex-1"/>
       <button onClick={()=>setCsOpen(true)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
       <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
-      {loggedIn && <div className="relative mt-1.5">
-        <button onClick={()=>setProfileMenu(!profileMenu)} title="Profile" aria-label="Profile menu" className="w-11 h-11 rounded-full bg-[#DDD6FE] dark:bg-[#2E1065] border border-[#A78BFA] dark:border-[#262640] text-[#4C1D95] dark:text-violet-100 flex items-center justify-center text-[15px] font-extrabold hover:bg-[#CFC4FE] transition">{(user?.name||user?.username||'U').trim().charAt(0).toUpperCase()}</button>
-        {profileMenu && <>
-          <div className="fixed inset-0 z-40" onClick={()=>setProfileMenu(false)}/>
-          <div className="absolute left-[54px] bottom-0 z-50 w-[190px] bg-[#F5F3FF] dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-2">
-            <button onClick={()=>{setProfileMenu(false); nav('/profile')}} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13.5px] font-bold text-[#1E1B4B] dark:text-slate-100 hover:bg-[#EDE9FE] dark:hover:bg-white/10 transition">{I.profile({width:17,height:17})} My Profile</button>
-            <button onClick={logout} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13.5px] font-bold bg-[#DDD6FE] dark:bg-[#6D28D9]/50 border border-[#A78BFA] dark:border-[#8B5CF6]/60 text-[#4C1D95] dark:text-violet-100 hover:bg-[#CFC4FE] transition">{I.logout({width:17,height:17})} Log out</button>
-          </div>
-        </>}
-      </div>}
+      {loggedIn && <button onClick={logout} title="Log out" aria-label="Log out" className="w-11 h-11 rounded-[13px] flex items-center justify-center mt-1.5 bg-[#EDE9FE] dark:bg-[#2E1065] border border-[#DDD6FE] dark:border-[#262640] text-[#7C3AED] dark:text-[#8B5CF6] hover:bg-[#F5F3FF] dark:hover:bg-[#3B1470] transition">{I.logout({})}</button>}
     </aside>
     <div className="flex-1 min-w-0 flex flex-col relative">
       {/* Mobile top bar */}
