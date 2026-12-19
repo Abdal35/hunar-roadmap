@@ -67,6 +67,64 @@ def stats(admin: dict = Depends(require_admin)):
             if row and u["current_day"] in jloads(row["days_done"], []):
                 done += 1
         pct = round(done / total * 100) if total else 0
+        # ---- dashboard charts/trends (all computed from real rows) ----
+        today_d = date.today()
+        def _cnt(sql, args=()):
+            return conn.execute(sql, args).fetchone()[0] or 0
+        def _trend(curr, prev, label):
+            if prev:
+                pctv = round((curr - prev) / prev * 100, 1)
+                return {"pct": pctv, "label": label, "note": f"{curr} vs {prev}"}
+            if curr:
+                return {"pct": None, "label": label, "note": f"{curr} new"}
+            return {"pct": 0, "label": label, "note": "no change"}
+        d7 = (today_d - timedelta(days=6)).isoformat()
+        d14 = (today_d - timedelta(days=13)).isoformat()
+        d7_end = (today_d - timedelta(days=7)).isoformat()
+        yday = (today_d - timedelta(days=1)).isoformat()
+        month_start = today_d.replace(day=1).isoformat()
+        lib_added = _cnt("SELECT COUNT(*) FROM roadmaps WHERE is_library=1 AND substr(created_at,1,10) >= ?", (month_start,))
+        trends = {
+            "total_users": _trend(
+                _cnt("SELECT COUNT(*) FROM users WHERE substr(created_at,1,10) >= ?", (d7,)),
+                _cnt("SELECT COUNT(*) FROM users WHERE substr(created_at,1,10) BETWEEN ? AND ?", (d14, d7_end)),
+                "vs last week"),
+            "roadmaps_in_library": {"pct": None if lib_added else 0, "label": f"{lib_added} added this month", "note": ""},
+            "roadmaps_generated": _trend(
+                _cnt("SELECT COUNT(*) FROM activity WHERE kind='roadmap_generated' AND substr(created_at,1,10) >= ?", (d7,)),
+                _cnt("SELECT COUNT(*) FROM activity WHERE kind='roadmap_generated' AND substr(created_at,1,10) BETWEEN ? AND ?", (d14, d7_end)),
+                "vs last week"),
+            "tasks_submitted_today": _trend(subs_today,
+                _cnt("SELECT COUNT(*) FROM submissions WHERE substr(created_at,1,10) = ?", (yday,)),
+                "vs yesterday"),
+            "active_users_7d": _trend(active7,
+                _cnt("SELECT COUNT(DISTINCT user_id) FROM progress WHERE date BETWEEN ? AND ?", (d14, d7_end)),
+                "vs last 7 days"),
+        }
+        # roadmaps generated per day, last 30 days
+        series_rows = dict(conn.execute(
+            "SELECT substr(created_at,1,10), COUNT(*) FROM activity "
+            "WHERE kind='roadmap_generated' AND substr(created_at,1,10) >= ? "
+            "GROUP BY 1", ((today_d - timedelta(days=29)).isoformat(),)).fetchall())
+        roadmap_activity = [
+            {"date": (today_d - timedelta(days=i)).isoformat(),
+             "count": series_rows.get((today_d - timedelta(days=i)).isoformat(), 0)}
+            for i in range(29, -1, -1)]
+        # share by type from real times_used, top 3 + Other
+        type_rows = conn.execute(
+            "SELECT title, SUM(times_used) AS uses FROM roadmaps "
+            "WHERE times_used > 0 GROUP BY title ORDER BY uses DESC").fetchall()
+        by_type = [{"title": r["title"], "count": r["uses"]} for r in type_rows[:3]]
+        other = sum(r["uses"] for r in type_rows[3:])
+        if other:
+            by_type.append({"title": "Other", "count": other})
+        most_used = []
+        for r in conn.execute(
+                "SELECT * FROM roadmaps WHERE times_used > 0 ORDER BY times_used DESC LIMIT 3"):
+            data = jloads(r["data"], {})
+            weeks = sum(len(m.get("weeks", [])) for m in data.get("months", []))
+            most_used.append({"slug": r["slug"], "title": r["title"], "uses": r["times_used"],
+                              "weeks": weeks, "days": r["total_days"]})
         return {
             "total_users": total_users,
             "roadmaps_in_library": lib,
@@ -75,6 +133,10 @@ def stats(admin: dict = Depends(require_admin)):
             "active_users_7d": active7,
             "recent_activity": _activity_items(conn, recent),
             "today_progress": {"done": done, "total": total, "percent": pct},
+            "trends": trends,
+            "roadmap_activity": roadmap_activity,
+            "roadmaps_by_type": by_type,
+            "most_used": most_used,
         }
     finally:
         conn.close()
@@ -466,6 +528,19 @@ async def test_provider_endpoint(slug: str, admin: dict = Depends(require_admin)
     conn = connect()
     try:
         return await test_provider(conn, slug)
+    finally:
+        conn.close()
+
+
+@router.post("/provider/test-active")
+async def test_active_provider(admin: dict = Depends(require_admin)):
+    """Real check of whichever provider/model is currently active
+    (built-in or custom) — used by the dashboard Provider status card."""
+    conn = connect()
+    try:
+        active_id = prov.get_active_provider_id(conn)
+        result = await test_provider(conn, active_id)
+        return {"active_provider": active_id, **result}
     finally:
         conn.close()
 

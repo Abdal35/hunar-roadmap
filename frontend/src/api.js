@@ -67,6 +67,7 @@ export const api={
   adminActivateProvider:(slug)=>req('/admin/providers/'+encodeURIComponent(slug)+'/activate',{method:'POST'}),
   adminSetProviderModel:(slug,model)=>req('/admin/providers/'+encodeURIComponent(slug)+'/model',{...j({model})}),
   adminTestProvider:(slug)=>req('/admin/providers/'+encodeURIComponent(slug)+'/test',{method:'POST'}),
+  adminTestActiveProvider:()=>req('/admin/provider/test-active',{method:'POST'}),
   adminCustomModels:()=>req('/admin/models'),
   adminAddCustomModel:(payload)=>req('/admin/models',{...j(payload)}),
   adminUpdateCustomModel:(slug,payload)=>req('/admin/models/'+encodeURIComponent(slug),{method:'PUT',body:JSON.stringify(payload)}),
