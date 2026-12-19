@@ -12,7 +12,7 @@ function Row({title,sub,value,onToggle,action}){
     {onToggle!==undefined ? <Toggle on={!!value} onChange={onToggle}/> : action}
   </div>
 }
-function Card({title,children}){ return <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm"><h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mb-1">{title}</h2>{children}</section> }
+function Card({title,children}){ return <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm md:h-full"><h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mb-1">{title}</h2>{children}</section> }
 
 export default function Settings(){
   const {theme,setTheme,fontSize,setFontSize}=useTheme(); const [s,update]=useSettings();
@@ -22,11 +22,17 @@ export default function Settings(){
   useEffect(()=>{ api.getProfile().then(setProfile).catch(()=>{}) },[]);
   const t=(k,d=true)=> s[k]===undefined?d:!!s[k];
   return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
-    <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">MY ACCOUNT · PREFERENCES</p>
-    <h1 className="text-[26px] font-extrabold mt-1 mb-4">Settings</h1>
-    <p className="text-xs text-[#5B6472] dark:text-slate-400 -mt-2 mb-4">Settings are saved on this device (localStorage) — there is no backend for settings yet.</p>
-    <div className="grid md:grid-cols-2 gap-4 md:gap-6 items-start">
-      <div className="space-y-4 md:space-y-6">
+    <div className="md:hidden">
+      <p className="text-[11.5px] font-extrabold tracking-[.12em] text-[#7C3AED] dark:text-[#8B5CF6]">MY ACCOUNT · PREFERENCES</p>
+      <h1 className="text-[26px] font-extrabold mt-1 mb-4">Settings</h1>
+      <p className="text-xs text-[#5B6472] dark:text-slate-400 -mt-2 mb-4">Settings are saved on this device (localStorage) — there is no backend for settings yet.</p>
+    </div>
+    <div className="hidden md:flex bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-4 py-3.5 shadow-sm items-center gap-x-3 mb-6">
+      <img src="/assets/hunar-logo-symbol.png" alt="" className="w-10 h-10 object-contain shrink-0"/>
+      <div className="flex-1 min-w-0"><h1 className="text-[22px] font-extrabold leading-tight truncate">Settings</h1>
+        <p className="text-[13px] text-[#5B6472] dark:text-slate-400 truncate">My account · Preferences — saved on this device</p></div>
+    </div>
+    <div className="grid md:grid-cols-2 gap-4 md:gap-6 md:items-stretch">
         <Card title="ACCOUNT">
           <Row title="Name" sub={user?.name||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Edit profile</Link>}/>
           <Row title="Username" sub={user?.username||'Not set'}/>
@@ -49,8 +55,6 @@ export default function Settings(){
           <Row title="Share anonymous usage data" sub="Help improve Hunar" value={t('usage',false)} onToggle={v=>update({usage:v})}/>
           <Row title="Download my data" sub="Get a copy of your profile and progress" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold cursor-pointer" onClick={()=>alert('Data download is not available from the backend yet.')}>Download</span>}/>
         </Card>
-      </div>
-      <div className="space-y-4 md:space-y-6">
         <Card title="LEARNING">
           <Row title="Daily goal" sub={profile?.time_per_day||'Not set'} action={<Link to="/profile/complete" className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{profile?.time_per_day||'Set'}</Link>}/>
           <Row title="Reminder time" sub="6:00 PM" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">6:00 PM</span>}/>
@@ -72,11 +76,10 @@ export default function Settings(){
           <Row title="Help & FAQs" action={<span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Open</span>}/>
           <Row title="About Hunar" sub="Version 1.0"/>
         </Card>
-        <div className="flex gap-3">
+        <div className="flex gap-3 md:col-span-2">
           <button onClick={()=>{ clearAuth(); nav('/login') }} className="flex-1 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] font-bold py-3 rounded-full text-sm">Log out</button>
           <button onClick={()=>{ if(confirmDel){ clearAuth(); nav('/login') } else { setConfirmDel(true); setTimeout(()=>setConfirmDel(false),4000) } }} className="flex-1 bg-red-600 text-white font-bold py-3 rounded-full text-sm">{confirmDel?'Tap again to confirm delete':'Delete account'}</button>
         </div>
-      </div>
     </div>
   </div>
 }

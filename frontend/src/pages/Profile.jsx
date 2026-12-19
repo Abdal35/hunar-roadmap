@@ -8,7 +8,8 @@ const levelPct=(l)=> l==='Advanced'?100 : l==='Intermediate'?66 : 33;
 export default function Profile(){
   const user=getUser();
   const [p,setP]=useState(null); const [loaded,setLoaded]=useState(false);
-  useEffect(()=>{ api.getProfile().then(d=>{ if(d && d.goal) setP(d); setLoaded(true) }).catch(()=>setLoaded(true)) },[]);
+  const [roadmap,setRoadmap]=useState(null); const [progress,setProgress]=useState(null);
+  useEffect(()=>{ api.getProfile().then(d=>{ if(d && d.goal) setP(d); setLoaded(true) }).catch(()=>setLoaded(true)); api.getRoadmap().then(d=>setRoadmap(d.roadmap||null)).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{}) },[]);
   if(!loaded) return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6"><p className="text-sm text-[#5B6472] dark:text-slate-400">Loading your profile…</p></div>;
   if(!p) return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6 text-center">
     <h1 className="text-[26px] font-extrabold">Your profile is not complete yet</h1>
@@ -37,7 +38,7 @@ export default function Profile(){
         </div>
       </div>
     </div>
-    <div className="mt-4 md:mt-6 md:columns-2 md:gap-6 [&>section]:mb-4 [&>section]:md:mb-6 [&>section]:break-inside-avoid">
+    <div className="mt-4 md:mt-6 md:grid md:grid-cols-2 md:gap-6 md:items-stretch [&>section]:mb-4 [&>section]:md:mb-0 [&>section]:md:h-full">
       <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">MY GOAL</h2>
         <p className="font-bold text-lg mt-1.5">{p.goal? 'Become a '+p.goal : 'No goal set yet'}</p>
@@ -67,7 +68,13 @@ export default function Profile(){
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">LEARNING</h2>
         <div className="grid sm:grid-cols-2 gap-x-8 mt-1"><DRow k="Learning style" v={p.learning_style||'—'}/><DRow k="Time every day" v={p.time_per_day||'—'}/><DRow k="Language" v={p.language||'—'}/><DRow k="Pace" v="Steady · 1 day at a time"/></div>
       </section>
-      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm md:col-span-2">
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm">
+        <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">COMPLETED ROADMAPS</h2>
+        {(roadmap && (progress?.percent||0)>=100)
+          ? <div className="mt-3 flex items-center gap-3"><span className="w-9 h-9 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center font-extrabold shrink-0">✓</span><div className="min-w-0"><p className="text-sm font-bold truncate">{roadmap.title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400">{roadmap.total_days} days · Completed</p></div></div>
+          : <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2.5">No completed roadmaps yet — finish a roadmap and it will show here.</p>}
+      </section>
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">PLAN</h2>
         <div className="mt-3"><PlanCard plan={getUser()?.plan}/></div>
       </section>
