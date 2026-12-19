@@ -106,7 +106,23 @@ export default function AdminSettings(){
             <SRow title="Pending-task reminders" sub="Reminder bar/popup on the user website" value={site.reminders_enabled} onToggle={v=>setS('reminders_enabled',v)}/>
             <SRow title="Live search (Tavily)" sub="Real topic links in new roadmaps" value={site.live_search_enabled} onToggle={v=>setS('live_search_enabled',v)}/>
           </div>
-          <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-3">Turning live search off keeps the Tavily key saved below — roadmaps then use the prepared link pools.</p>
+          <div className="grid grid-cols-2 gap-3 mt-4">
+            <div className="rounded-2xl bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-white/10 p-3.5">
+              <p className="text-[11px] font-extrabold tracking-wide text-[#7C3AED] dark:text-[#8B5CF6]">REMINDERS</p>
+              <p className="text-lg font-extrabold mt-1">{site.reminders_enabled?'On':'Off'}</p>
+              <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{site.reminders_enabled?'Users see the pending-task reminder bar and popup.':'No reminder bar or popup is shown to users.'}</p>
+            </div>
+            <div className="rounded-2xl bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-white/10 p-3.5">
+              <p className="text-[11px] font-extrabold tracking-wide text-[#7C3AED] dark:text-[#8B5CF6]">LIVE SEARCH</p>
+              <p className="text-lg font-extrabold mt-1">{site.live_search_enabled?'On':'Off'}</p>
+              <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{integ?.tavily_key_set?'Tavily key is saved — new roadmaps get real topic links.':'No Tavily key saved yet — add it in Live Search below.'}</p>
+            </div>
+          </div>
+          <div className="mt-4 space-y-2.5 text-xs text-[#5B6472] dark:text-slate-400">
+            <p className="flex gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] mt-1.5 shrink-0"/><span>Reminders only appear for a logged-in user with a pending task — never for guests or when all tasks are done.</span></p>
+            <p className="flex gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] mt-1.5 shrink-0"/><span>Turning live search off keeps the Tavily key saved below — roadmaps then use the prepared link pools.</span></p>
+          </div>
+          <p className="mt-4 rounded-xl bg-[#EDE9FE] dark:bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-[#5B21B6] dark:text-slate-200">Now: reminders {site.reminders_enabled?'on':'off'} · live search {site.live_search_enabled?'on':'off'} · Tavily key {integ?.tavily_key_set?'saved':'not saved'}</p>
         </Section>
         <Section title="NEW USER DEFAULTS">
           <div className="grid sm:grid-cols-2 gap-3 mt-4">
