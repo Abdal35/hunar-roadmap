@@ -1,9 +1,15 @@
-# Hunar Roadmap — chat-first roadmap agent
+# Hunar Roadmap — Chat-First AI Career Coach
 
-A simple, fast roadmap agent. The website opens on **Chat**. The user logs
-in (or registers), completes their profile — by filling it in, or by letting
-the agent ask questions in chat — and the agent builds a complete day-by-day
-roadmap, shown on the Roadmap page.
+![Hunar Roadmap project poster](docs/project-poster.jpg)
+
+**Final Year Project** · Muhammad Abdal · Supervisor: Dr. Tanvir Ali
+
+Hunar Roadmap is a chat-first career-coach web app. The website opens on
+**Chat**. The user logs in (or registers), completes their profile — by
+filling it in themselves, or by letting the agent ask questions in chat —
+and the agent builds a complete day-by-day roadmap for their goal, shown on
+the Roadmap page with daily topics, study material, video lectures and
+assignments.
 
 **Roadmap library:** ~22 common roadmaps are pre-built and stored in the
 database. When a user asks for one, the matching library roadmap is served
@@ -11,21 +17,199 @@ database. When a user asks for one, the matching library roadmap is served
 If the user wants a roadmap that is not in the library, it is built with the
 LLM and **saved to the database** for reuse. Maximum output, minimum input.
 
-**Chat-first:** everything (profile, roadmap, tasks, progress) is managed
-through chat. Only Settings is a separate page.
+**Chat-first rule:** everything (profile, roadmap, tasks, progress) is
+managed through chat. Only Settings is a separate management page.
 
-## Stack
+![All pages overview](docs/all-pages-poster.jpg)
 
-- Backend: **FastAPI + SQLite** (`backend/`) — one agent (Roadmap Agent),
-  multi-provider LLM routing: Groq, Gemini and Claude built in, plus
-  admin-added custom models via a generic OpenAI-compatible adapter
-  (Kimi, DeepSeek, OpenRouter, OpenAI, Together, Mistral, xAI presets).
-- Frontend: **React + Vite + Tailwind** (`frontend/`) — Lavender/Violet
-  theme, light + dark mode, mobile app-like / desktop web-like.
-- Custom **admin panel** (`/admin`) — Dashboard, Users, Roadmap Library,
-  Providers, Reports, Settings. No generic admin framework, no LangChain
-  panel (LangSmith Studio is developer debugging only; Agent Chat UI is
-  only a chat screen).
+---
+
+## What we built
+
+| Area | What it does |
+|---|---|
+| **Chat agent** | Answers career/roadmap questions, questions the user about goal + profile, generates a roadmap fitted to timeframe and daily study hours (one topic per day) |
+| **Roadmap library** | 22 pre-built roadmaps in the DB, served matched + customised; new LLM roadmaps are saved for reuse |
+| **Daily tasks** | Today's task, mark done, submit assignment (file / picture / link), pending-task reminder popup + header bar |
+| **Progress & report** | Day X of Y, completion %, streak, daily report table |
+| **Own trained model** | Qwen3-1.7B base (~3.4 GB, downloaded separately) fine-tuned with a Hunar LoRA adapter (`model/hunar-lora/`, ~78 MB) on our own dataset (`dataset/`) |
+| **Live search** | Tavily per-topic live search at generation time so every day links to the exact topic page / video, never a homepage or channel |
+| **Multi-provider LLM** | Groq, Gemini, Claude built in + admin-added custom OpenAI-compatible models (incl. our own Hunar Model) |
+| **Admin panel** | Dashboard with real charts, Users CRUD, Roadmap Library, Providers, Reports, full Settings |
+| **Security** | Login lockout (tries left, 4th wrong try locks 1 hour), parameterized SQL, security headers, Fernet-encrypted provider keys, JWT auth |
+| **Auth extras** | Forgot password via 6-digit email code, Sign in with Google (shown only when configured — no dead buttons) |
+
+## User side
+
+| Page | Route | Purpose |
+|---|---|---|
+| Home / Chat | `/` | Welcome, suggested roadmap chips, chat with the agent, voice mic (Urdu → Roman Urdu, English → English), upload, model switcher (admin-configured models only), chat history drawer |
+| Login | `/login` | User sign-in (lockout with tries left), Google sign-in when configured |
+| Register | `/register` | Create account (empty form, no example data) |
+| Forgot Password | `/forgot-password` | 6-digit email code → set a new password |
+| Edit Profile | `/profile/complete` | Complete profile yourself, or "Let Hunar ask me in chat" |
+| Roadmap | `/roadmap` | Week-by-week, day-by-day plan; day detail: what you'll learn → video lecture → study resources → assignment → submit |
+| Tasks & Report | `/tasks` | Today's tasks, daily report, progress |
+| Profile | `/profile` | Goal, summary, interests, level & skills, learning, completed roadmaps, plan |
+| Settings | `/settings` | Account, Plan, Notifications, Privacy, Learning, Appearance, Permissions, Support — every box with real state + action |
+
+Mobile is app-like (bottom icon bar, side drawer); desktop is website-like
+(slim icon rail). Violet `#7C3AED` + soft lavender `#EDE9FE` theme, light and
+dark mode, fully responsive.
+
+## Admin side
+
+| Page | Route | Purpose |
+|---|---|---|
+| Admin Login | `/admin/login` | Separate admin sign-in (same lockout security) |
+| Dashboard | `/admin` | Real stats with trend pills, roadmap-activity chart (7/30 days), roadmaps-by-type + task-completion donuts, recent activity, most-used roadmap, provider status with real Test |
+| Users | `/admin/users` | Search, View drawer (profile, roadmap, progress, tasks), Add / Edit / Activate-Deactivate / Delete |
+| Roadmaps | `/admin/roadmaps` | Roadmap library CRUD |
+| Providers | `/admin/providers` | Groq / Gemini / Claude + custom models: set keys (blank keeps saved key), Test, Activate, change model, add custom model |
+| Reports | `/admin/reports` | Activity and usage reports |
+| Settings | `/admin/settings` | Website (user side), Notifications & Search (Tavily), New User Defaults, Security & System, Admin Panel, Email + Google, Live Search — Save per box + Save all in header |
+
+Admin identity sits at the bottom of the side menu; clicking it opens
+Back to user app + Log out. Every `/api/admin/*` endpoint requires a JWT
+with `is_admin=true`, otherwise 403. Provider key values are never shown
+or returned by any API.
+
+## Frontend
+
+| Item | Detail |
+|---|---|
+| Framework | React 19 + Vite 6 |
+| Routing | React Router 7 |
+| Styling | Tailwind CSS v4, violet/lavender theme, light + dark mode |
+| Layout | Desktop slim icon rail; mobile bottom icon bar + lavender side drawer |
+| Pages | 9 user pages + 7 admin pages (tables above) |
+| API access | Relative `/api` calls; Vite proxies to the backend (single origin) |
+
+## Backend
+
+| Item | Detail |
+|---|---|
+| Framework | FastAPI + Uvicorn (Python) |
+| Database | SQLite (single file, seeded on first start) |
+| Auth | JWT (PyJWT), login lockout, email reset codes, Google token verification |
+| LLM routing | `app/llm.py` — active provider (Groq / Gemini / Claude / custom OpenAI-compatible), switchable from admin panel without restart |
+| Roadmap engine | Library match (TF-IDF ML matcher) → customise → LLM generate → save; timeframe parser (English + Roman Urdu) rescales to the exact asked duration |
+| Live search | `app/search.py` — Tavily per day-topic, cached in DB, curated-pool fallback, never breaks generation |
+| Secrets | Provider keys Fernet-encrypted in DB (`app/crypto.py`); blank save keeps the saved key |
+
+### Database tables
+
+| Table | Stores |
+|---|---|
+| `users` | Accounts (user + admin), plan, status |
+| `profiles` | Goal, level, skills, interests, daily time, duration, language |
+| `roadmaps` | Roadmap library (pre-built + saved generated roadmaps) |
+| `user_roadmaps` | Each user's active roadmap |
+| `tasks` | Daily tasks per roadmap day |
+| `progress` | Completion / streak tracking |
+| `submissions` | Assignment submissions (file / picture / link) |
+| `chat_threads`, `chat_messages`, `chat_state` | Chat history and agent state |
+| `providers`, `custom_models` | LLM providers and admin-added models (keys encrypted) |
+| `settings` | Site settings, integrations, Tavily key (encrypted) |
+| `login_attempts` | Login lockout counters |
+| `password_resets` | Forgot-password email codes |
+| `search_cache` | Cached Tavily results per topic |
+| `activity` | Admin dashboard activity feed |
+
+## Technologies used
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React 19, Vite, Tailwind CSS v4, React Router |
+| Backend | FastAPI, Uvicorn, SQLite, PyJWT, httpx, cryptography (Fernet) |
+| AI / ML | Qwen3-1.7B + LoRA fine-tuning (Unsloth, QLoRA), TF-IDF roadmap matcher, Groq / Gemini / Claude APIs, Tavily live search |
+| Training | Google Colab (T4 GPU), own dataset v4 (`dataset/`: train/val/test/unseen + `make_dataset.py` + `full_train_v4.py`) |
+| Hosting / Dev | GitHub Codespaces (app + API + model server), GitHub repo |
+
+## Architecture diagram
+
+```mermaid
+flowchart TB
+    subgraph Client["User / Admin browser"]
+        UI["React + Vite frontend<br/>User side + Admin panel"]
+    end
+    subgraph Server["Backend (FastAPI)"]
+        API["REST API /api"]
+        AGENT["Roadmap Agent<br/>chat + questioning"]
+        ENGINE["Roadmap engine<br/>library match, customise, generate, save"]
+        SEARCH["Live search<br/>Tavily per topic"]
+        ROUTER["LLM router<br/>active provider"]
+    end
+    DB[("SQLite database<br/>users, profiles, roadmaps<br/>tasks, progress, settings")]
+    subgraph Models["LLM providers"]
+        GROQ["Groq"]
+        GEMINI["Gemini"]
+        CLAUDE["Claude"]
+        HUNAR["Hunar Model<br/>Qwen3-1.7B + LoRA adapter"]
+    end
+    TAVILY["Tavily API"]
+    UI -->|"/api (Vite proxy)"| API
+    API --> AGENT
+    API --> ENGINE
+    ENGINE --> SEARCH
+    SEARCH --> TAVILY
+    AGENT --> ROUTER
+    ENGINE --> ROUTER
+    ROUTER --> GROQ
+    ROUTER --> GEMINI
+    ROUTER --> CLAUDE
+    ROUTER --> HUNAR
+    API <--> DB
+    ENGINE <--> DB
+```
+
+## Flow diagram — how a roadmap is made
+
+```mermaid
+flowchart TD
+    A["User opens website, Chat page"] --> B{"Logged in?"}
+    B -- No --> C["Login / Register"]
+    C --> D{"Profile complete?"}
+    B -- Yes --> D
+    D -- No --> E["Fill profile yourself<br/>OR agent questions in chat"]
+    E --> F["User asks for a roadmap<br/>goal + timeframe + daily hours"]
+    D -- Yes --> F
+    F --> G{"Roadmap in library?"}
+    G -- Yes --> H["Serve library roadmap<br/>customised to profile<br/>no LLM call, fast, near-zero tokens"]
+    G -- No --> I["Generate with active LLM<br/>exact asked timeframe"]
+    I --> J["Live-search each day topic<br/>exact page + video links"]
+    J --> K["Save new roadmap to DB<br/>for reuse"]
+    H --> L["Roadmap page: week by week,<br/>one topic per day"]
+    K --> L
+    L --> M["Daily task, submit assignment,<br/>progress + daily report"]
+    M --> N{"Task pending?"}
+    N -- Yes --> O["Reminder popup + header bar"]
+    N -- No --> P["Continue next day"]
+```
+
+## Model & dataset
+
+| Item | Detail |
+|---|---|
+| Base model | Qwen/Qwen3-1.7B (~3.4 GB, downloaded separately — not in this repo) |
+| Trained adapter | `model/hunar-lora/` — Hunar LoRA adapter (~78 MB), trained by us |
+| Training | Unsloth QLoRA (r=16, alpha=32) on Google Colab T4; 900 steps, loss 2.53 to 0.003 |
+| Dataset | `dataset/` — dataset v4 (train 3,429, val/test 429, unseen 80) + `make_dataset.py` + `full_train_v4.py` |
+| Behaviour taught | Ask when info is missing, warn on unrealistic timelines, always the exact asked timeframe, copy exact specific links (never invent, never homepage/channel) |
+| Serving | OpenAI-compatible server; registered in Admin, Providers as a custom model ("Hunar Model") |
+
+Real links cannot come from the model itself — the website live-searches
+each day's topic at runtime and the model copies those exact links.
+
+## Roadmap library (22, seeded on first start)
+
+Web Developer, Frontend Developer, Backend Developer, Full Stack Developer,
+Python, JavaScript, Data Analyst, Data Scientist, Machine Learning,
+AI Engineer, DevOps, AWS / Cloud, Cyber Security, Flutter, React Native,
+UI/UX Designer, Digital Marketing, SQL, Java, C++, React, Node.js.
+
+Every week/day has a different heading, material, video tutorial and
+assignment matched to its topic — no repeats.
 
 ## Run locally
 
@@ -43,18 +227,18 @@ npm run dev
 
 Open http://localhost:5173. The frontend calls the API relatively (`/api`)
 and Vite proxies it to `http://localhost:8000`, so the browser stays on a
-single origin.
+single origin. See `LOCAL_SETUP.md` for the full step-by-step guide.
 
 ## Environment
 
 | Var | Purpose |
 |---|---|
-| `GROQ_API_KEY` | Groq key (env fallback when no Groq key is stored in the admin panel) — only used when a requested roadmap has no library match. Never hardcoded, never committed. Without it, unknown roadmaps return a clearly-labelled template (`status: "template"`). |
+| `GROQ_API_KEY` | Groq key (env fallback when no Groq key is stored in the admin panel). Never hardcoded, never committed. Without it, unknown roadmaps return a clearly-labelled template. |
 | `GEMINI_API_KEY` | Gemini key — env fallback when no Gemini key is stored in the admin panel. |
 | `ANTHROPIC_API_KEY` | Claude key — env fallback when no Claude key is stored in the admin panel. |
-| `FERNET_KEY` | Fernet key that encrypts provider API keys stored in the DB. **Set the same value in every environment that reads this database** — if it is missing or changes, stored keys cannot be decrypted. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |
+| `FERNET_KEY` | Fernet key that encrypts provider API keys stored in the DB. Set the same value in every environment that reads this database. |
 | `JWT_SECRET` | Secret for signing JWTs. Change it in production. |
-| `ADMIN_EMAIL` | Email of the first admin. When a user registers or logs in with this email (case-insensitive), they are promoted to admin (`is_admin=true`) on that first login. Set it **before** the admin's first login, e.g. `ADMIN_EMAIL=admin@example.com ./run.sh`. |
+| `ADMIN_EMAIL` | Email of the first admin; promoted to admin on first login. Set it before the admin's first login. |
 
 ## Providers
 
@@ -63,20 +247,9 @@ the admin panel (`/admin/providers`) without a restart. Built in: **Groq**
 (default `openai/gpt-oss-120b`), **Gemini** (`gemini-3.5-flash-lite`),
 **Claude** (`claude-sonnet-4-5`). The admin can also add **custom models**
 — any OpenAI-compatible API (Kimi, DeepSeek, OpenRouter, OpenAI, Together,
-Mistral, xAI presets) — through a guided 3-step add flow (pick provider →
-paste key → Fetch models → pick from the live list). Keys are stored
-Fernet-encrypted and never returned by any API.
-
-## Admin panel
-
-- Admin login: `/admin/login` (separate from the user login).
-- Admin pages: `/admin` (Dashboard), `/admin/users`, `/admin/roadmaps`
-  (library CRUD — the key admin function), `/admin/providers` (Groq,
-  Gemini, Claude + custom models: set keys, Test, Activate, change model,
-  add custom models; the key value is **never** shown or returned),
-  `/admin/reports`, `/admin/settings`.
-- Every `/api/admin/*` endpoint requires a JWT with `is_admin=true`,
-  otherwise 403.
+Mistral, xAI presets, and our own Hunar Model). Keys are stored
+Fernet-encrypted and never returned by any API. A save updates only the
+provider actually entered; blank keeps the saved key.
 
 ## API (base `/api`)
 
@@ -85,52 +258,26 @@ Auth: `Authorization: Bearer <JWT>`.
 - `GET /api/health`
 - `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
 - `GET/POST /api/profile`
-- `POST /api/chat` → `{reply, stage, roadmap_ready, roadmap_slug, engaging_questions}`
+- `POST /api/chat`
 - `GET /api/roadmaps`, `GET /api/roadmaps/{slug}`
-- `POST /api/roadmap/generate` → `{status: "ready"|"template", roadmap}`
-- `GET /api/roadmap`
+- `POST /api/roadmap/generate`, `GET /api/roadmap`
 - `GET /api/tasks/today`, `POST /api/tasks/{day}/done`, `POST /api/tasks/{day}/submit`
 - `GET /api/progress`, `GET /api/reminders`
-- Admin: `GET /api/admin/stats`, `GET/PATCH /api/admin/users[/...]`,
-  `GET/POST/PUT/DELETE /api/admin/roadmaps[/...]`,
-  `GET /api/admin/providers`, `POST /api/admin/providers/{slug}/key`,
-  `POST /api/admin/providers/{slug}/activate`,
-  `POST /api/admin/providers/{slug}/model`,
-  `POST /api/admin/providers/{slug}/test`,
-  `GET/POST/PUT/DELETE /api/admin/models[/...]`,
-  `GET /api/admin/models/fetch`, `POST /api/admin/models/fetch`,
+- Admin: `GET /api/admin/stats`, users / roadmaps CRUD,
+  providers key/activate/model/test, custom models CRUD + fetch,
   `GET /api/admin/reports`, `GET /api/admin/activity`
-
-## Roadmap library (22, seeded on first start)
-
-Web Developer, Frontend Developer, Backend Developer, Full Stack Developer,
-Python, JavaScript, Data Analyst, Data Scientist, Machine Learning,
-AI Engineer, DevOps, AWS / Cloud, Cyber Security, Flutter, React Native,
-UI/UX Designer, Digital Marketing, SQL, Java, C++, React, Node.js.
-
-Week 1 of each roadmap has full day-level detail (what to learn, video,
-links, assignment); later weeks have day titles + assignments.
 
 ## Codespaces
 
-Open the repo in a Codespace — the devcontainer installs dependencies and
-starts both servers automatically (`scripts/codespaces-start.sh`).
+Open the repo in a Codespace — dependencies install and both servers start
+automatically (`scripts/codespaces-start.sh`).
 App: `https://<codespace>-5173.app.github.dev`
-API: `https://<codespace>-8000.app.github.dev` (used only via the Vite proxy;
-the browser stays on the 5173 origin).
+API: `https://<codespace>-8000.app.github.dev` (used only via the Vite proxy).
 
-Ports are private to the owner by default — set **5173 to Public** in the
-Codespace Ports panel to share the link. To add a Groq key inside a
-codespace: create `backend/.env` with `GROQ_API_KEY=...` and restart the
-backend (`bash scripts/codespaces-start.sh`). Never commit a `.env` file.
+Ports are private by default — set **5173 to Public** in the Codespace
+Ports panel to share the link. Never commit a `.env` file.
 
 ## Free tier only
 
 No paid services. The library-first design keeps LLM usage (and cost) near
 zero for the common roadmaps.
-
-## Update (Dec 2026)
-- Final UI: user + admin, mobile + desktop, violet/lavender theme.
-- Own model: Qwen3-1.7B base (~3.4 GB, downloaded separately) + Hunar LoRA adapter in `model/hunar-lora/` (~78 MB).
-- Training dataset v4 + scripts in `dataset/` (train/val/test/unseen, make_dataset.py, full_train_v4.py).
-- All-pages poster: `docs/all-pages-poster.jpg`
