@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { getUser } from '../api';
 import PlanCard from '../components/PlanCard';
-function DRow({k,v}){ return <div className="flex justify-between gap-4 py-2 border-b border-[#EDE9FE] dark:border-white/5 last:border-0"><span className="text-sm text-[#5B6472] dark:text-slate-400">{k}</span><span className="text-sm font-semibold text-right">{v}</span></div> }
+function DRow({k,v}){ return <div className="hunar-row flex justify-between gap-4 py-2 px-2 -mx-2 border-b border-[#EDE9FE] dark:border-white/5 last:border-0"><span className="text-sm text-[#5B6472] dark:text-slate-400">{k}</span><span className="text-sm font-semibold text-right">{v}</span></div> }
 const PROFILE_FIELDS=['name','goal','level','skills','time_per_day','duration','learning_style','language','interests','experience','summary'];
 const levelPct=(l)=> l==='Advanced'?100 : l==='Intermediate'?66 : 33;
 export default function Profile(){
@@ -22,7 +22,7 @@ export default function Profile(){
   const skills=p.skills||[]; const interests=p.interests||[];
   return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
     {/* Banner header card — NO pagehead */}
-    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl overflow-hidden shadow-sm relative">
+    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl overflow-hidden shadow-sm hunar-card relative">
       <div className="h-[100px] md:h-[120px] relative" style={{background:'linear-gradient(120deg,#7C3AED,#A78BFA 55%,#C4B5FD)'}}>
         <div className="absolute w-40 h-40 rounded-full bg-white/10 -right-8 -top-10"/><div className="absolute w-24 h-24 rounded-full bg-white/10 left-1/3 -bottom-8"/>
         <Link to="/profile/complete" className="absolute top-3 right-3 md:top-4 md:right-4 bg-white text-[#7C3AED] text-[13px] font-bold px-4 py-2 rounded-full shadow">Edit profile</Link>
@@ -39,23 +39,23 @@ export default function Profile(){
       </div>
     </div>
     <div className="mt-4 md:mt-6 md:grid md:grid-cols-2 md:gap-6 md:items-stretch [&>section]:mb-4 [&>section]:md:mb-0 [&>section]:md:h-full">
-      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm">
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">MY GOAL</h2>
         <p className="font-bold text-lg mt-1.5">{p.goal? 'Become a '+p.goal : 'No goal set yet'}</p>
         {p.goal && <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">A complete day-by-day roadmap to become a {p.goal.toLowerCase()}{p.duration? ' — in '+p.duration : ''}.</p>}
         <div className="mt-2"><DRow k="Target role" v={p.goal||'—'}/><DRow k="Timeline" v={p.duration||'—'}/><DRow k="Daily time" v={p.time_per_day||'—'}/></div>
       </section>
-      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm">
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">SUMMARY</h2>
         <p className="text-sm leading-relaxed mt-2">{p.summary||'No summary yet — add one when you complete your profile.'}</p>
       </section>
-      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm">
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">INTERESTS</h2>
         {interests.length
           ? <div className="flex flex-wrap gap-2 mt-2.5">{interests.map(i=><span key={i} className="bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold px-3 py-1.5 rounded-full">{i}</span>)}</div>
           : <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2.5">No interests added yet.</p>}
       </section>
-      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm">
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">LEVEL &amp; SKILLS</h2>
         <div className="flex items-center gap-3 mt-2.5"><span className="font-bold">{p.level||'—'}</span><div className="flex-1 h-2 rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden"><i className="block h-full bg-[#7C3AED]" style={{width:levelPct(p.level)+'%'}}/></div><span className="text-xs text-[#5B6472] dark:text-slate-400">Beginner · Intermediate · Advanced</span></div>
         <p className="text-xs font-bold tracking-wider text-[#5B6472] dark:text-slate-400 mt-4 mb-2">SKILLS I ALREADY HAVE</p>
@@ -64,17 +64,17 @@ export default function Profile(){
           : <p className="text-sm text-[#5B6472] dark:text-slate-400">No skills added yet.</p>}
         <div className="mt-3"><DRow k="Experience" v={p.experience||'—'}/></div>
       </section>
-      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm md:col-span-2">
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card md:col-span-2">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">LEARNING</h2>
         <div className="grid sm:grid-cols-2 gap-x-8 mt-1"><DRow k="Learning style" v={p.learning_style||'—'}/><DRow k="Time every day" v={p.time_per_day||'—'}/><DRow k="Language" v={p.language||'—'}/><DRow k="Pace" v="Steady · 1 day at a time"/></div>
       </section>
-      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm">
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">COMPLETED ROADMAPS</h2>
         {(roadmap && (progress?.percent||0)>=100)
           ? <div className="mt-3 flex items-center gap-3"><span className="w-9 h-9 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center font-extrabold shrink-0">✓</span><div className="min-w-0"><p className="text-sm font-bold truncate">{roadmap.title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400">{roadmap.total_days} days · Completed</p></div></div>
           : <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2.5">No completed roadmaps yet — finish a roadmap and it will show here.</p>}
       </section>
-      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm">
+      <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card">
         <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">PLAN</h2>
         <div className="mt-3"><PlanCard plan={getUser()?.plan}/></div>
       </section>

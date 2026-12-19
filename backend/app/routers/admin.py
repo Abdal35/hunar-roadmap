@@ -18,6 +18,7 @@ from ..groq import slugify
 from ..llm import fetch_models_for, test_provider
 from .. import providers as prov
 from ..services import _done_days_all, compute_progress
+from ..site_settings import get_site_settings, save_site_settings
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -823,6 +824,24 @@ def put_integrations(body: IntegrationsIn, admin: dict = Depends(require_admin))
     try:
         _mailer.save_integrations(conn, body.model_dump())
         return _mailer.integrations(conn)
+    finally:
+        conn.close()
+
+
+@router.get("/site-settings")
+def get_site_settings_endpoint(admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        return get_site_settings(conn)
+    finally:
+        conn.close()
+
+
+@router.put("/site-settings")
+def put_site_settings(body: dict, admin: dict = Depends(require_admin)):
+    conn = connect()
+    try:
+        return save_site_settings(conn, body)
     finally:
         conn.close()
 

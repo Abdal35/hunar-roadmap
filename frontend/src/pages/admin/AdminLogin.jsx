@@ -9,7 +9,7 @@ export default function AdminLogin(){
       const d=await api.login(username,password);
       const u=d.user||{};
       if(!(u.is_admin===true || u.is_staff===true || u.role==='admin')){ setErr('Not an admin account — this account cannot enter the admin panel.'); setBusy(false); return }
-      saveAuth(d.token,u); nav('/admin');
+      saveAuth(d.token,u); let dest='/admin'; try{ const c=await api.authConfig(); if(c.site?.admin_default_page) dest=c.site.admin_default_page }catch{} nav(dest);
     }catch(e2){ setErr(e2.network?'Backend is not running yet — check your connection and try again.':(e2.message||'Login failed')) }
     finally{ setBusy(false) } };
   return <div className="relative min-h-screen overflow-hidden">

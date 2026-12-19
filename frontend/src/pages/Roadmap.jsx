@@ -96,7 +96,7 @@ export default function Roadmap(){
       <h1 className="text-[26px] font-extrabold leading-tight mt-1">{mobileDetail.d.title}</h1>
       <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1.5">{[roadmap.title, mobileDetail.week?('Week '+mobileDetail.week.week+' — '+mobileDetail.week.title):null, 'Day '+mobileDetail.d.day+' of '+total, pct+'% done'].filter(Boolean).join(' · ')}</p>
       {msg && <p className="text-green-600 text-sm font-semibold mt-3">{msg}</p>}
-      <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm mt-4">
+      <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm hunar-card mt-4">
         <DayDetail d={mobileDetail.d} flat/>
       </div>
     </div>}
@@ -116,12 +116,12 @@ export default function Roadmap(){
       <div className="relative pl-6 border-l-2 border-[#DDD6FE] dark:border-[#262640]">
       {m.weeks.map(w=><div key={w.week} id={'week-'+w.week} className="relative mb-4">
         <span className="absolute -left-[37px] top-4 w-6 h-6 rounded-full bg-[#7C3AED] text-white text-xs font-bold flex items-center justify-center">{w.week}</span>
-        <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm">
+        <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm hunar-card">
           <div className="flex items-start justify-between gap-2"><div><h3 className="font-bold">Week {w.week} — {w.title}</h3><p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-0.5">{w.description ? w.description+' · ' : ''}{w.days.length} days</p></div><span className="text-xs font-bold text-[#7C3AED] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1 whitespace-nowrap">{w.days.filter(d=>done.includes(d.day)).length} of {w.days.length} done</span></div>
           <div className="mt-3 space-y-2">{w.days.map(d=>{
             const isDone=done.includes(d.day), isToday=d.day===currentDay;
             return <div key={d.day} id={'day-'+d.day} className="scroll-mt-4">
-              <button onClick={()=>toggleDay(d.day)} className={"w-full flex items-center gap-3 text-left rounded-xl px-3 py-2.5 border "+(isToday?'border-[#7C3AED] bg-[#F5F3FF] dark:bg-[#2E1065]/40':'border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#151522]')}>
+              <button onClick={()=>toggleDay(d.day)} className={"hunar-row w-full flex items-center gap-3 text-left rounded-xl px-3 py-2.5 border "+(isToday?'border-[#7C3AED] bg-[#F5F3FF] dark:bg-[#2E1065]/40':'border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-[#151522]')}>
                 <span className={"w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 "+(isDone?'bg-[#7C3AED] text-white':isToday?'border-2 border-[#7C3AED] text-[#7C3AED]':'border border-[#DDD6FE] dark:border-[#262640] text-[#5B6472]')}>{isDone?'✓':''}</span>
                 <span className="flex-1 min-w-0"><b className="block text-sm truncate">Day {d.day} — {d.title}</b><span className="text-xs text-[#5B6472] dark:text-slate-400">{isDone?'Done':isToday?'Today':'Day '+d.day}</span></span>
                 <span className="text-[#7C3AED] text-sm">{openDay===d.day?'▾':'▸'}</span>

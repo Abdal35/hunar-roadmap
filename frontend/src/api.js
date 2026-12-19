@@ -79,5 +79,7 @@ export const api={
   adminIntegrations:()=>req('/admin/integrations'),
   adminSaveIntegrations:(payload)=>req('/admin/integrations',{method:'PUT',body:JSON.stringify(payload)}),
   adminChangePassword:(current_password,new_password)=>req('/admin/change-password',{...j({current_password,new_password})}),
+  adminSiteSettings:()=>req('/admin/site-settings'),
+  adminSaveSiteSettings:(payload)=>req('/admin/site-settings',{method:'PUT',body:JSON.stringify(payload)}),
 };
 export default api;

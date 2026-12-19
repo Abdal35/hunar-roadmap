@@ -5,12 +5,25 @@ import { useTheme } from '../../theme';
 import { AdminPage, AdminHeader, StatusPill, adminCard, adminInput, adminLabel, btnPrimary, btnGhost } from '../../components/AdminUI';
 
 function Field({label,children}){ return <div><label className={adminLabel}>{label}</label>{children}</div> }
+function Toggle({on,onChange}){ return <button type="button" role="switch" aria-checked={on} onClick={()=>onChange(!on)} className={"w-12 h-7 rounded-full p-1 shrink-0 transition "+(on?'bg-[#7C3AED]':'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow transition "+(on?'ml-5':'ml-0')}/></button> }
+function SRow({title,sub,value,onToggle}){ return <div className="flex items-center gap-3 py-3 border-b border-[#EDE9FE] dark:border-white/5 last:border-0">
+  <div className="flex-1 min-w-0"><p className="text-sm font-semibold">{title}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{sub}</p></div>
+  <Toggle on={!!value} onChange={onToggle}/></div> }
+function Section({title,children}){ return <section className={adminCard+" p-5 h-full"}>
+  <h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">{title}</h2>{children}</section> }
 
 export default function AdminSettings(){
   const {theme,setTheme}=useTheme(); const user=getUser(); const nav=useNavigate();
   const [pw,setPw]=useState({current:'',next:'',confirm:''}); const [msg,setMsg]=useState('');
   const [integ,setInteg]=useState(null); const [imsg,setImsg]=useState(''); const [integErr,setIntegErr]=useState(false);
-  useEffect(()=>{ api.adminIntegrations().then(setInteg).catch(()=>setIntegErr(true)) },[]);
+  const [site,setSite]=useState(null); const [smsg,setSmsg]=useState('');
+  useEffect(()=>{ api.adminIntegrations().then(setInteg).catch(()=>setIntegErr(true));
+    api.adminSiteSettings().then(setSite).catch(()=>{}) },[]);
+  const setS=(k,v)=>setSite(x=>({...x,[k]:v}));
+  const saveSite=async(e)=>{ e.preventDefault(); setSmsg('');
+    try{ const d=await api.adminSaveSiteSettings(site); setSite(d);
+      setSmsg('Saved — the website and admin panel use these settings now.'); }
+    catch(e2){ setSmsg(e2.message||'Save failed') } };
   const saveInteg=async(e)=>{ e.preventDefault(); setImsg('');
     try{ const d=await api.adminSaveIntegrations(integ); setInteg({...d,smtp_password:'',tavily_api_key:''});
       setImsg('Saved. Email reset, Google sign-in and live search use these settings now.'); }
@@ -59,6 +72,61 @@ export default function AdminSettings(){
         </div>
       </section>
     </div>
+
+    {site && <form onSubmit={saveSite}>
+      <div className="grid md:grid-cols-2 gap-4 md:gap-6 mt-4 md:mt-6 items-stretch">
+        <Section title="WEBSITE (USER SIDE)">
+          <div className="grid sm:grid-cols-2 gap-3 mt-4">
+            <Field label="Site name"><input value={site.site_name||''} onChange={e=>setS('site_name',e.target.value)} className={adminInput}/></Field>
+            <Field label="Support email (blank = current)"><input value={site.support_email||''} onChange={e=>setS('support_email',e.target.value)} placeholder="support@example.com" className={adminInput}/></Field>
+          </div>
+          <div className="mt-3"><Field label="Announcement banner (blank = hidden)"><input value={site.announcement_text||''} onChange={e=>setS('announcement_text',e.target.value)} placeholder="Shown at the top of the user website" className={adminInput}/></Field></div>
+          <div className="mt-1">
+            <SRow title="Registration open" sub="New users can create an account" value={site.registration_open} onToggle={v=>setS('registration_open',v)}/>
+            <SRow title="Google sign-in" sub="Show and allow the Google button" value={site.google_signin_enabled} onToggle={v=>setS('google_signin_enabled',v)}/>
+            <SRow title="Forgot password" sub="Email reset codes for users" value={site.forgot_password_enabled} onToggle={v=>setS('forgot_password_enabled',v)}/>
+          </div>
+        </Section>
+        <Section title="NOTIFICATIONS & SEARCH">
+          <div className="mt-1">
+            <SRow title="Pending-task reminders" sub="Reminder bar/popup on the user website" value={site.reminders_enabled} onToggle={v=>setS('reminders_enabled',v)}/>
+            <SRow title="Live search (Tavily)" sub="Real topic links in new roadmaps" value={site.live_search_enabled} onToggle={v=>setS('live_search_enabled',v)}/>
+          </div>
+          <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-3">Turning live search off keeps the Tavily key saved below — roadmaps then use the prepared link pools.</p>
+        </Section>
+        <Section title="NEW USER DEFAULTS">
+          <div className="grid sm:grid-cols-2 gap-3 mt-4">
+            <Field label="Default theme"><select value={site.default_theme} onChange={e=>setS('default_theme',e.target.value)} className={adminInput}><option value="light">Light</option><option value="dark">Dark</option></select></Field>
+            <Field label="Default font size"><select value={site.default_font_size} onChange={e=>setS('default_font_size',e.target.value)} className={adminInput}><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></Field>
+            <Field label="Default language"><select value={site.default_language} onChange={e=>setS('default_language',e.target.value)} className={adminInput}><option>English</option><option>Urdu</option><option>Roman Urdu</option></select></Field>
+            <Field label="Default roadmap duration"><select value={site.default_duration} onChange={e=>setS('default_duration',e.target.value)} className={adminInput}><option>1 month</option><option>2 months</option><option>3 months</option><option>6 months</option></select></Field>
+            <Field label="Default study time / day"><select value={site.default_time_per_day} onChange={e=>setS('default_time_per_day',e.target.value)} className={adminInput}><option>30 minutes</option><option>1 hour</option><option>2 hours</option><option>3 hours</option><option>4 hours</option></select></Field>
+          </div>
+          <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-3">Theme/font apply until a user picks their own. Language, duration and study time pre-fill the Complete Profile form.</p>
+        </Section>
+        <Section title="SECURITY & SYSTEM">
+          <div className="grid sm:grid-cols-2 gap-3 mt-4">
+            <Field label="Minimum password length"><input type="number" min="4" max="32" value={site.min_password_length} onChange={e=>setS('min_password_length',Number(e.target.value))} className={adminInput}/></Field>
+            <Field label="Login tries before lock"><input type="number" min="1" max="10" value={site.login_max_tries} onChange={e=>setS('login_max_tries',Number(e.target.value))} className={adminInput}/></Field>
+            <Field label="Login lock (minutes)"><input type="number" min="1" max="1440" value={site.login_lockout_minutes} onChange={e=>setS('login_lockout_minutes',Number(e.target.value))} className={adminInput}/></Field>
+            <Field label="Reset code valid (minutes)"><input type="number" min="5" max="120" value={site.reset_code_minutes} onChange={e=>setS('reset_code_minutes',Number(e.target.value))} className={adminInput}/></Field>
+          </div>
+        </Section>
+        <Section title="ADMIN PANEL">
+          <div className="mt-4"><Field label="Page after admin login"><select value={site.admin_default_page} onChange={e=>setS('admin_default_page',e.target.value)} className={adminInput}>
+            <option value="/admin">Dashboard</option><option value="/admin/users">Users</option>
+            <option value="/admin/roadmaps">Roadmaps</option><option value="/admin/providers">Providers</option>
+            <option value="/admin/reports">Reports</option><option value="/admin/settings">Settings</option>
+          </select></Field></div>
+          <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-3">Admin appearance uses the theme control above — the same lavender/violet theme as the website.</p>
+        </Section>
+        <Section title="SAVE WEBSITE & ADMIN SETTINGS">
+          <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-2">All settings on this page are real and take effect on the live website and admin panel as soon as you save.</p>
+          <button className={btnPrimary+" mt-4"}>Save all settings</button>
+          {smsg && <p className="text-emerald-600 text-sm font-semibold mt-3">{smsg}</p>}
+        </Section>
+      </div>
+    </form>}
 
     {integ && <section className={adminCard+" p-5 mt-4 md:mt-6"}>
       <div className="flex flex-wrap items-center justify-between gap-2">

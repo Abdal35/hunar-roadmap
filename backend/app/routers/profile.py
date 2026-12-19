@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from ..auth import get_current_user
 from ..db import (connect, get_profile_row, profile_is_complete, profile_to_dict,
                   upsert_profile)
+from ..site_settings import get_site_settings
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
@@ -28,10 +29,14 @@ def get_profile(user: dict = Depends(get_current_user)):
     conn = connect()
     try:
         p = profile_to_dict(get_profile_row(conn, user["id"]))
+        site = get_site_settings(conn)
     finally:
         conn.close()
     if not p or not p.get("goal"):
-        return {"complete": False}
+        # Admin-set defaults pre-fill the Complete Profile form.
+        return {"complete": False, "language": site["default_language"],
+                "duration": site["default_duration"],
+                "time_per_day": site["default_time_per_day"]}
     p["complete"] = profile_is_complete(p)
     return p
 

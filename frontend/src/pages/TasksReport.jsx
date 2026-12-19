@@ -71,18 +71,18 @@ export default function TasksReport(){
     </div>
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
       {[[`${todayDone}/${todayTotal}`,'Tasks done'],[`${pending}`,'Pending'],[hours,'Time this week'],[streak+' days','Streak']].map(([v,l])=>(
-        <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6]">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
+        <div key={l} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm hunar-card"><p className="text-xl font-extrabold text-[#7C3AED] dark:text-[#8B5CF6]">{v}</p><p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{l}</p></div>))}
     </div>
-    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
+    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm hunar-card">
       <h2 className="font-extrabold text-[15px]">TO DO TODAY</h2>
       <div className="mt-3 space-y-2">{tasks.tasks.map(t=>(
-        <button key={t.id} onClick={()=>toggle(t)} className="w-full flex items-center gap-3 text-left rounded-xl border border-[#DDD6FE] dark:border-[#262640] px-3.5 py-3">
+        <button key={t.id} onClick={()=>toggle(t)} className="hunar-row w-full flex items-center gap-3 text-left rounded-xl border border-[#DDD6FE] dark:border-[#262640] px-3.5 py-3">
           <span className={"w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 "+(t.done?'bg-[#7C3AED] text-white':'border-2 border-[#DDD6FE] dark:border-[#262640]')}>{t.done?'✓':''}</span>
           <span className={"flex-1 text-sm font-semibold "+(t.done?'line-through text-[#5B6472]':'')}>{t.title}</span>
           {t.kind==='assignment' && <span className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Submit</span>}
         </button>))}</div>
     </div>
-    <form onSubmit={submit} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
+    <form onSubmit={submit} className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm hunar-card">
       <h2 className="font-extrabold text-[15px]">SUBMIT ASSIGNMENT — DAY {tasks.assignment?.day||tasks.day}</h2>
       <p className="text-sm font-semibold mt-1.5">{tasks.assignment?.title}</p>
       <p className="text-[13px] text-[#5B6472] dark:text-slate-400">{tasks.assignment?.description}</p>
@@ -97,7 +97,7 @@ export default function TasksReport(){
       {msg && <p className="text-green-600 text-sm font-semibold mt-2">{msg}</p>}
       {draft && <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-1">Draft: {draft.slice(0,80)}</p>}
     </form>
-    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
+    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm hunar-card">
       <h2 className="font-extrabold text-[15px]">SUBMITTED WORK</h2>
       {submissions.length===0 && <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-3">No submissions yet — submit your first assignment above and it will show here.</p>}
       {submissions.map(s=>{
@@ -110,14 +110,14 @@ export default function TasksReport(){
           {url && <a href={url} target="_blank" rel="noreferrer" className="text-[#7C3AED] text-[13px] font-bold shrink-0">View</a>}
         </div>})}
     </div>
-    <Link to="/roadmap" className="block bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
+    <Link to="/roadmap" className="block bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm hunar-card">
       <h2 className="font-extrabold text-[15px]">MY ROADMAP</h2>
       {roadmap
         ? <><p className="text-sm mt-1.5 font-semibold">{roadmap.title} — Week {weekNo} of {Math.ceil(total/7)}</p>
           <p className="text-[13px] text-[#5B6472] dark:text-slate-400">{daysDone} of {total} days done · {pct}% complete · {Math.max(total-daysDone,0)} days to go</p></>
         : <p className="text-sm mt-1.5 text-[#5B6472] dark:text-slate-400">Your roadmap will appear here.</p>}
       <span className="inline-block mt-2.5 bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Continue Day {currentDay} →</span></Link>
-    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
+    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm hunar-card">
       <h2 className="font-extrabold text-[15px]">THIS WEEK</h2>
       {weekDays.length===0
         ? <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-3">No activity this week yet — finish a task and it will show here.</p>
@@ -125,7 +125,7 @@ export default function TasksReport(){
           <h2 className="font-extrabold text-[15px] mt-5">TIME THIS WEEK · {hours}</h2>
           <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-2">{hours} this week · {weekDone} of {weekDays.length} days done</p></>}
     </div>
-    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm">
+    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 md:p-5 mt-4 shadow-sm hunar-card">
       <h2 className="font-extrabold text-[15px]">REMINDERS — PENDING TASKS</h2>
       {reminders.length===0 && <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-3">Nothing pending — you're all caught up.</p>}
       {reminders.map(r=><div key={r.id} className="flex items-center gap-3 mt-3 border border-[#DDD6FE] dark:border-[#262640] rounded-xl p-3.5">

@@ -22,6 +22,7 @@ import httpx
 
 from .crypto import decrypt_key
 from .providers import get_setting
+from .site_settings import get_site_setting
 
 TAVILY_URL = "https://api.tavily.com/search"
 _MAX_CONCURRENT = 8
@@ -29,6 +30,8 @@ _TIMEOUT = 12.0
 
 
 def tavily_key(conn) -> str:
+    if not get_site_setting(conn, "live_search_enabled"):
+        return ""
     enc = get_setting(conn, "tavily_api_key_enc", "") or ""
     return (decrypt_key(enc) or os.environ.get("TAVILY_API_KEY", "")).strip()
 

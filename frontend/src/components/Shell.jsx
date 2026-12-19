@@ -18,7 +18,9 @@ const NAV=[
   {to:'/tasks',label:'Tasks & Report',icon:I.tasks},
   {to:'/profile',label:'Profile',icon:I.profile},
 ];
+function useSite(){ const [site,setSite]=useState(null); useEffect(()=>{ fetch('/api/auth/config').then(r=>r.json()).then(d=>setSite(d.site||null)).catch(()=>{}) },[]); return site }
 function CSBlock(){
+  const site=useSite(); const supportEmail=site?.support_email||CS.email;
   const [open,setOpen]=useState(false);
   const sub=(bg,icon,label,hint,href)=>(<a href={href} target="_blank" rel="noreferrer" className="flex items-center gap-3 pl-3.5 pr-2.5 py-[9px] rounded-xl hover:bg-[#EDE9FE]/60 dark:hover:bg-white/10">
     <span className={"w-9 h-9 rounded-[10px] text-white flex items-center justify-center shrink-0 "+bg}>{icon}</span>
@@ -38,7 +40,7 @@ function CSBlock(){
       {CS.email || CS.phone || CS.telegram ? <>
         {CS.phone && sub('bg-[#25D366]', I.messageCircle({width:18,height:18}), 'WhatsApp', 'Tap to chat', 'https://wa.me/'+CS.phone)}
         {CS.telegram && sub('bg-[#229ED9]', I.sendPlane({width:18,height:18}), 'Telegram', 'Tap to chat', 'https://t.me/'+CS.telegram)}
-        {CS.email && sub('bg-[#7C3AED]', I.mail({width:18,height:18}), 'Email', 'Tap to send email', 'mailto:'+CS.email)}
+        {supportEmail && sub('bg-[#7C3AED]', I.mail({width:18,height:18}), 'Email', 'Tap to send email', 'mailto:'+supportEmail)}
       </> : <p className="text-[13px] text-[#5B6472] dark:text-slate-400 px-3.5 py-2">Our support email, WhatsApp and Telegram will be added here soon.</p>}
     </div>}
   </div>
@@ -49,6 +51,7 @@ function CSBlock(){
 // backdrop closes it. Only the three contact rows — no fake text, and
 // the contact values themselves are never displayed.
 function CSDrawer({onClose}){
+  const site=useSite(); const supportEmail=site?.support_email||CS.email;
   const row=(bg,icon,label,hint,href)=>(<a key={label} href={href} target="_blank" rel="noreferrer" className="flex items-center gap-3 px-3.5 py-3.5 rounded-2xl bg-transparent dark:bg-transparent border border-[#B8A6E8] dark:border-[#262640] hover:border-[#7C3AED] hover:bg-[#EDE9FE]/60 dark:hover:bg-white/10 transition">
     <span className={"w-11 h-11 rounded-full text-white flex items-center justify-center shrink-0 "+bg}>{icon}</span>
     <span className="flex-1 min-w-0">
@@ -68,14 +71,19 @@ function CSDrawer({onClose}){
       <div className="space-y-2.5">
         {CS.phone && row('bg-[#25D366]', I.messageCircle({width:20,height:20}), 'WhatsApp', 'Chat with us', 'https://wa.me/'+CS.phone)}
         {CS.telegram && row('bg-[#229ED9]', I.sendPlane({width:20,height:20}), 'Telegram', 'Chat with us', 'https://t.me/'+CS.telegram)}
-        {CS.email && row('bg-[#7C3AED]', I.mail({width:20,height:20}), 'Email', 'Chat with us', 'mailto:'+CS.email)}
+        {supportEmail && row('bg-[#7C3AED]', I.mail({width:20,height:20}), 'Email', 'Chat with us', 'mailto:'+supportEmail)}
       </div>
     </div>
   </>;
 }
 export default function Shell({showNew, onNew}){
+  const site=useSite(); const siteName=site?.site_name||'Hunar';
   const [drawer,setDrawer]=useState(false);
   const [csOpen,setCsOpen]=useState(false);
+  const [chatting,setChatting]=useState(false);
+  useEffect(()=>{ const h=(e)=>setChatting(!!e.detail?.chatting);
+    window.addEventListener('hunar:chatting',h);
+    return ()=>window.removeEventListener('hunar:chatting',h) },[]);
   const loc=useLocation();
   const nav=useNavigate();
   useEffect(()=>setDrawer(false),[loc.pathname]);
@@ -96,6 +104,7 @@ export default function Shell({showNew, onNew}){
       {NAV.map(n=><NavLink key={n.to} to={n.to} end={n.end} title={n.label}
         className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] shadow-sm':'text-[#5B6472] dark:text-slate-400 hover:bg-white/50')}>{n.icon({})}</NavLink>)}
       <div className="flex-1"/>
+      {loc.pathname==='/' && !chatting && <button data-testid="rail-history" onClick={openChatHistory} title="Chat history" aria-label="Chat history" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.history({})}</button>}
       <button onClick={()=>setCsOpen(true)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
       <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
     </aside>
@@ -103,8 +112,9 @@ export default function Shell({showNew, onNew}){
       {/* Mobile top bar */}
       <header className="md:hidden flex items-center justify-center relative px-4 py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-b border-[#DDD6FE] dark:border-[#262640] shrink-0">
         <button aria-label="Menu" onClick={()=>setDrawer(true)} className="absolute left-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.menu({})}</button>
-        <span className="flex items-center gap-2 font-extrabold text-[17px]"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 object-contain"/>Hunar</span>
+        <span className="flex items-center gap-2 font-extrabold text-[17px]"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 object-contain"/>{siteName}</span>
       </header>
+      {site?.announcement_text && <div className="shrink-0 bg-[#7C3AED] text-white text-center text-[13px] font-semibold px-4 py-2">{site.announcement_text}</div>}
       <ReminderPopup/>
       <main className="flex-1 min-h-0 overflow-y-auto pb-[78px] md:pb-0"><Outlet/></main>
       {/* Mobile bottom bar */}
@@ -119,15 +129,15 @@ export default function Shell({showNew, onNew}){
       <div className="fixed left-0 top-0 bottom-0 w-[272px] bg-white dark:bg-[#151522] z-40 p-3 md:hidden shadow-2xl rounded-r-[20px]">
         <div className="flex items-center gap-2.5 px-1.5 pt-0.5 pb-3.5">
           <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-10 h-10 object-contain"/>
-          <span className="flex-1 text-[19px] font-extrabold text-[#1E1B4B] dark:text-slate-100">Hunar</span>
+          <span className="flex-1 text-[19px] font-extrabold text-[#1E1B4B] dark:text-slate-100">{siteName}</span>
           <button aria-label="Close menu" onClick={()=>setDrawer(false)} className="w-8 h-8 flex items-center justify-center text-[#5B6472] dark:text-slate-400">{I.x({width:18,height:18})}</button>
         </div>
         <div className="h-px bg-[#EDE9FE] dark:bg-[#262640] mx-1.5 mb-2.5"/>
-        <button onClick={openChatHistory} className="w-full flex items-center gap-3 px-2.5 py-[11px] rounded-xl hover:bg-[#EDE9FE]/60 dark:hover:bg-white/10">
+        {loc.pathname==='/' && !chatting && <button data-testid="drawer-history" onClick={openChatHistory} className="w-full flex items-center gap-3 px-2.5 py-[11px] rounded-xl hover:bg-[#EDE9FE]/60 dark:hover:bg-white/10">
           <span className="w-10 h-10 rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.history({width:20,height:20})}</span>
           <span className="flex-1 text-left text-[15.5px] font-semibold text-[#1E1B4B] dark:text-slate-100">Chat History</span>
           <span className="text-[#94A3B8] shrink-0">{I.chevronRight({width:18,height:18})}</span>
-        </button>
+        </button>}
         <CSBlock/>
       </div>
     </>}

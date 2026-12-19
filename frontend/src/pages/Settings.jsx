@@ -7,12 +7,12 @@ import PlanCard from '../components/PlanCard';
 
 function Toggle({on,onChange}){ return <button type="button" role="switch" aria-checked={on} onClick={()=>onChange(!on)} className={"w-12 h-7 rounded-full p-1 shrink-0 transition "+(on?'bg-[#7C3AED]':'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow transition "+(on?'ml-5':'ml-0')}/></button> }
 function Row({title,sub,value,onToggle,action}){
-  return <div className="flex items-center gap-3 py-3 border-b border-[#EDE9FE] dark:border-white/5 last:border-0">
+  return <div className="hunar-row flex items-center gap-3 py-3 px-2 -mx-2 border-b border-[#EDE9FE] dark:border-white/5 last:border-0">
     <div className="flex-1 min-w-0"><p className="text-sm font-semibold">{title}</p>{sub && <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{sub}</p>}</div>
     {onToggle!==undefined ? <Toggle on={!!value} onChange={onToggle}/> : action}
   </div>
 }
-function Card({title,children}){ return <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm md:h-full"><h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mb-1">{title}</h2>{children}</section> }
+function Card({title,children}){ return <section className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-5 md:p-6 shadow-sm hunar-card md:h-full"><h2 className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mb-1">{title}</h2>{children}</section> }
 
 export default function Settings(){
   const {theme,setTheme,fontSize,setFontSize}=useTheme(); const [s,update]=useSettings();

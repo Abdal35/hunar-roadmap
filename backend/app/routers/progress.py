@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from ..auth import get_current_user
 from ..db import connect
 from ..services import build_today, compute_progress
+from ..site_settings import get_site_setting
 
 router = APIRouter(tags=["progress"])
 
@@ -21,6 +22,8 @@ def progress(user: dict = Depends(get_current_user)):
 def reminders(user: dict = Depends(get_current_user)):
     conn = connect()
     try:
+        if not get_site_setting(conn, "reminders_enabled"):
+            return []
         t = build_today(conn, user["id"])
         # No roadmap yet -> no real pending tasks. build_today falls back to
         # a default Day 1 when there is no roadmap, so without this check a

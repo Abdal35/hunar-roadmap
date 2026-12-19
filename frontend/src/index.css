@@ -8,3 +8,10 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 input,textarea,select{outline:none}
 input:focus,textarea:focus,select:focus{border-color:#7C3AED!important;box-shadow:0 0 0 3px rgba(124,58,237,.15)}
 .chat-input,.chat-input:focus{border:none!important;box-shadow:none!important;outline:none!important;background:transparent!important}
+/* Attractive lavender/violet cards + rows (user tables/boxes) — same layout/colors */
+.hunar-card{transition:box-shadow .2s ease,border-color .2s ease,transform .2s ease;box-shadow:0 1px 2px rgba(91,33,182,.05),0 8px 24px -18px rgba(124,58,237,.35)}
+.hunar-card:hover{border-color:#C4B5FD;box-shadow:0 2px 4px rgba(91,33,182,.06),0 14px 32px -18px rgba(124,58,237,.45)}
+.dark .hunar-card:hover{border-color:#4C1D95}
+.hunar-row{transition:background .15s ease;border-radius:10px}
+.hunar-row:hover{background:#F5F3FF}
+.dark .hunar-row:hover{background:rgba(124,58,237,.12)}

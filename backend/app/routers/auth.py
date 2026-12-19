@@ -14,6 +14,7 @@ from pydantic import BaseModel, EmailStr
 
 from ..auth import create_token, get_current_user, hash_password, user_public, verify_password
 from ..db import connect, log_activity, now_iso, row_to_dict
+from ..site_settings import get_site_setting, public_site_settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -44,8 +45,15 @@ class LoginIn(BaseModel):
 
 @router.post("/register")
 def register(body: RegisterIn):
-    if len(body.password) < 4:
-        raise HTTPException(status_code=400, detail="Password too short")
+    conn0 = connect()
+    try:
+        if not get_site_setting(conn0, "registration_open"):
+            raise HTTPException(status_code=403, detail="Registration is closed right now. Please contact Customer Service.")
+        min_len = get_site_setting(conn0, "min_password_length")
+    finally:
+        conn0.close()
+    if len(body.password) < min_len:
+        raise HTTPException(status_code=400, detail=f"Password must be at least {min_len} characters")
     err = _valid_username(body.username)
     if err:
         raise HTTPException(status_code=400, detail=err)
@@ -111,10 +119,12 @@ def _record_failed_login(conn, ident: str, ip: str) -> int:
         "SELECT failed_count, locked_until FROM login_attempts "
         "WHERE identifier = ? AND ip = ?", (ident, ip)).fetchone()
     count = (row["failed_count"] if row else 0) + 1
+    max_tries = get_site_setting(conn, "login_max_tries")
+    lock_minutes = get_site_setting(conn, "login_lockout_minutes")
     locked_until = None
-    if count >= MAX_LOGIN_TRIES:
+    if count >= max_tries:
         locked_until = (datetime.now(timezone.utc)
-                        + timedelta(minutes=LOCKOUT_MINUTES)).isoformat()
+                        + timedelta(minutes=lock_minutes)).isoformat()
     conn.execute(
         """INSERT INTO login_attempts (identifier, ip, failed_count, locked_until, last_attempt)
            VALUES (?, ?, ?, ?, ?)
@@ -124,7 +134,7 @@ def _record_failed_login(conn, ident: str, ip: str) -> int:
              last_attempt=excluded.last_attempt""",
         (ident, ip, count, locked_until, now_iso()))
     conn.commit()
-    return max(0, MAX_LOGIN_TRIES - count)
+    return max(0, get_site_setting(conn, "login_max_tries") - count)
 
 
 def _clear_failed_logins(conn, ident: str, ip: str):
@@ -162,7 +172,7 @@ def login(body: LoginIn, request: Request):
             if tries_left == 0:
                 raise HTTPException(status_code=429, detail=(
                     "Too many wrong password tries. Login is locked for "
-                    f"{LOCKOUT_MINUTES} minutes — try again later."))
+                    f"{get_site_setting(conn, 'login_lockout_minutes')} minutes — try again later."))
             raise HTTPException(status_code=401, detail=(
                 f"Wrong username or password. {tries_left} "
                 f"tr{'ies' if tries_left != 1 else 'y'} left."))
@@ -204,8 +214,10 @@ def auth_config():
     conn = connect()
     try:
         cfg = mailer.integrations(conn)
-        return {"google_client_id": cfg["google_client_id"],
-                "email_reset_enabled": mailer.email_configured(conn)}
+        site = public_site_settings(conn)
+        return {"google_client_id": cfg["google_client_id"] if site["google_signin_enabled"] else "",
+                "email_reset_enabled": mailer.email_configured(conn) and site["forgot_password_enabled"],
+                "site": site}
     finally:
         conn.close()
 
@@ -215,13 +227,16 @@ def forgot_password(body: ForgotIn):
     email = body.email.lower()
     conn = connect()
     try:
+        if not get_site_setting(conn, "forgot_password_enabled"):
+            raise HTTPException(status_code=503, detail="Forgot password is turned off right now. Please contact Customer Service.")
         if not mailer.email_configured(conn):
             raise HTTPException(status_code=503, detail=(
                 "Email service is not set up yet. Please contact Customer Service."))
         row = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
         if row is not None:
             code = f"{_secrets.randbelow(1000000):06d}"
-            expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+            reset_minutes = get_site_setting(conn, "reset_code_minutes")
+            expires = (datetime.now(timezone.utc) + timedelta(minutes=reset_minutes)).isoformat()
             conn.execute(
                 """INSERT INTO password_resets (email, code_hash, expires_at, attempts, created_at)
                    VALUES (?, ?, ?, 0, ?)
@@ -234,7 +249,7 @@ def forgot_password(body: ForgotIn):
                 mailer.send_email(
                     email, "Hunar — password reset code",
                     f"Your Hunar password reset code is: {code}\n\n"
-                    "It is valid for 15 minutes. If you did not ask for this, "
+                    f"It is valid for {reset_minutes} minutes. If you did not ask for this, "
                     "ignore this email — your password will not change.")
             except Exception:
                 raise HTTPException(status_code=502, detail=(
@@ -247,10 +262,12 @@ def forgot_password(body: ForgotIn):
 
 @router.post("/reset-password")
 def reset_password(body: ResetIn):
-    if len(body.new_password) < 4:
-        raise HTTPException(status_code=400, detail="Password too short")
     email = body.email.lower()
     conn = connect()
+    min_len = get_site_setting(conn, "min_password_length")
+    if len(body.new_password) < min_len:
+        conn.close()
+        raise HTTPException(status_code=400, detail=f"Password must be at least {min_len} characters")
     try:
         row = conn.execute("SELECT * FROM password_resets WHERE email = ?",
                            (email,)).fetchone()
@@ -286,6 +303,8 @@ def google_login(body: GoogleIn):
     import httpx
     conn = connect()
     try:
+        if not get_site_setting(conn, "google_signin_enabled"):
+            raise HTTPException(status_code=503, detail="Google sign-in is turned off right now.")
         client_id = mailer.integrations(conn)["google_client_id"]
         if not client_id:
             raise HTTPException(status_code=503, detail="Google sign-in is not set up yet.")
@@ -301,6 +320,8 @@ def google_login(body: GoogleIn):
         email = (info.get("email") or "").lower()
         name = (info.get("name") or email.split("@")[0]).strip()
         row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        if row is None and not get_site_setting(conn, "registration_open"):
+            raise HTTPException(status_code=403, detail="Registration is closed right now. Please contact Customer Service.")
         if row is None:
             base = re.sub(r"[^A-Za-z0-9_.]", "", email.split("@")[0])[:24] or "user"
             username, n = base, 1
