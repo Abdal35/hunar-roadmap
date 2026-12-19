@@ -102,7 +102,7 @@ export default function Shell({showNew, onNew}){
       {/* Mobile top bar */}
       <header className="md:hidden flex items-center justify-center relative px-4 py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-b border-[#DDD6FE] dark:border-[#262640] shrink-0">
         <button aria-label="Menu" onClick={()=>setDrawer(true)} className="absolute left-3 w-9 h-9 flex items-center justify-center text-[#5B6472] dark:text-slate-300">{I.menu({})}</button>
-        {loc.pathname==='/' && !chatting && <button data-testid="chats-button-mobile" onClick={()=>window.dispatchEvent(new Event('hunar:history'))} title="Chats" aria-label="Chats" className="absolute left-14 flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/70 dark:bg-[#2E1065] border border-[#DDD6FE] dark:border-[#262640] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{I.menu({width:15,height:15})} Chats</button>}
+        {loc.pathname==='/' && !chatting && <button data-testid="chats-button-mobile" onClick={()=>window.dispatchEvent(new Event('hunar:history'))} title="Chats" aria-label="Chats" className="absolute left-14 flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/70 dark:bg-[#2E1065] border border-[#DDD6FE] dark:border-[#262640] text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{I.messageCircle({width:15,height:15})} Chats</button>}
         <span className="flex items-center gap-2 font-extrabold text-[17px]"><img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 object-contain"/>{siteName}</span>
       </header>
       {/* Chats: inside the page, top corner right beside where the slim
