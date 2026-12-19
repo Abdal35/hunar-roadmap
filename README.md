@@ -128,3 +128,9 @@ backend (`bash scripts/codespaces-start.sh`). Never commit a `.env` file.
 
 No paid services. The library-first design keeps LLM usage (and cost) near
 zero for the common roadmaps.
+
+## Update (Dec 2026)
+- Final UI: user + admin, mobile + desktop, violet/lavender theme.
+- Own model: Qwen3-1.7B base (~3.4 GB, downloaded separately) + Hunar LoRA adapter in `model/hunar-lora/` (~78 MB).
+- Training dataset v4 + scripts in `dataset/` (train/val/test/unseen, make_dataset.py, full_train_v4.py).
+- All-pages poster: `docs/all-pages-poster.jpg`
