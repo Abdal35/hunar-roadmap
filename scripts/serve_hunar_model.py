@@ -13,6 +13,7 @@ its adapter folder exists under model/. Base models download once
 used automatically when available (4B really needs the GPU).
 """
 import argparse
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -47,17 +48,51 @@ ap.add_argument("--adapter", default=None, help="adapter folder path override")
 ap.add_argument("--base", default=None, help="base model override")
 args = ap.parse_args()
 
+def assemble_adapter(adapter_dir: Path) -> bool:
+    """GitHub cannot take the 67 MB adapter in one API blob, so the repo
+    carries adapter_model.safetensors.partNN pieces. Join them back into
+    the real file (sha256-verified) on first run after a clone/pull."""
+    target = adapter_dir / "adapter_model.safetensors"
+    if target.exists():
+        return True
+    parts = sorted(adapter_dir.glob("adapter_model.safetensors.part*"))
+    if not parts:
+        return False
+    print(f"Adapter parts milay ({len(parts)}), jod raha hun...", flush=True)
+    h = hashlib.sha256()
+    tmp = adapter_dir / "adapter_model.safetensors.tmp"
+    with open(tmp, "wb") as out:
+        for part in parts:
+            data = part.read_bytes()
+            h.update(data)
+            out.write(data)
+    sha_file = adapter_dir / "adapter_model.safetensors.sha256"
+    if sha_file.exists():
+        expected = sha_file.read_text().split()[0].strip()
+        if h.hexdigest() != expected:
+            tmp.unlink(missing_ok=True)
+            print("ERROR: adapter parts ka sha256 match nahi hua — "
+                  "git pull dobara karo, parts adhooray hain.")
+            sys.exit(1)
+    tmp.replace(target)
+    print(f"Adapter tayyar: {target} ({target.stat().st_size} bytes)",
+          flush=True)
+    return True
+
+
 variant = args.variant
 if variant is None:
-    v5 = ROOT / "model" / VARIANTS["1.7b"]["adapter"] / "adapter_model.safetensors"
-    variant = "1.7b" if v5.exists() else "old"
+    v5_dir = ROOT / "model" / VARIANTS["1.7b"]["adapter"]
+    v5 = (v5_dir / "adapter_model.safetensors").exists() or \
+        bool(list(v5_dir.glob("adapter_model.safetensors.part*")))
+    variant = "1.7b" if v5 else "old"
 cfg = VARIANTS[variant]
 ADAPTER = Path(args.adapter) if args.adapter else ROOT / "model" / cfg["adapter"]
 BASE = args.base or os.environ.get("HUNAR_BASE_MODEL") or cfg["base"]
 PORT = args.port or cfg["port"]
 MODEL_ID = cfg["model_id"]
 
-if not (ADAPTER / "adapter_model.safetensors").exists():
+if not assemble_adapter(ADAPTER):
     print(f"Adapter nahi mila: {ADAPTER}")
     print("Pehle Colab training complete karke trained zip ka adapter is "
           "folder me rakho, phir script chalao.")

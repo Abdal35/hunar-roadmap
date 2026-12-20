@@ -287,9 +287,15 @@ def ensure_local_hunar_model(conn) -> None:
         ]
         v5_17b_ready = False
         for slug, model_id, label, folder, env_name, default_url in specs:
-            adapter = model_dir / folder / "adapter_model.safetensors"
+            adapter_dir = model_dir / folder
+            # Repo carries the adapter as .partNN pieces (GitHub API size
+            # limit); serve script joins them on first run. Either form
+            # means the trained model really is in place.
+            adapter = adapter_dir / "adapter_model.safetensors"
+            has_adapter = adapter.exists() or bool(
+                list(adapter_dir.glob("adapter_model.safetensors.part*")))
             base_url = (os.environ.get(env_name) or "").strip()
-            if not base_url and not adapter.exists():
+            if not base_url and not has_adapter:
                 continue
             if slug == "hunar-model-1-7b-v5":
                 v5_17b_ready = True
