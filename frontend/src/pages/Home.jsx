@@ -194,7 +194,7 @@ export default function Home(){
   useEffect(()=>{ const h=()=>openHistory(); window.addEventListener('hunar:history',h); return ()=>window.removeEventListener('hunar:history',h) },[]);
   useEffect(()=>{ const fire=()=>window.dispatchEvent(new CustomEvent('hunar:chatting',{detail:{chatting}})); fire(); const id=setTimeout(fire,50); return ()=>clearTimeout(id) },[chatting]);
 
-  return <div className={"relative w-full max-w-[1760px] mx-auto px-4 md:px-6 xl:px-10 flex flex-col min-h-full "+(!chatting?'justify-center':'')}>
+  return <div className={"relative w-full max-w-[940px] mx-auto px-4 md:px-6 flex flex-col min-h-full "+(!chatting?'justify-center':'')}>
     {!chatting ? <>
       <div className="text-center pb-1">
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-3.5"/>

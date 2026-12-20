@@ -42,13 +42,13 @@ export default function TasksReport(){
       setMsg('Assignment submitted — well done!'); setText(''); setFile(null);
       loadSubmissions(); loadTasks(); loadProgress();
     }catch{ setMsg('Could not reach the backend — this was not sent yet. Please try again.') } };
-  if(!tasks) return <div className="w-full max-w-none mx-auto px-4 md:px-6 xl:px-10 py-5 md:py-6">
+  if(!tasks) return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
     <h1 className="text-[26px] font-extrabold">Tasks &amp; Report</h1>
     {loadError
       ? <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">Could not load your tasks — the backend is not reachable. Please try again.</p>
       : <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">Loading your tasks…</p>}
   </div>;
-  if(!tasks.roadmap_slug) return <div className="w-full max-w-none mx-auto px-4 md:px-6 xl:px-10 py-5 md:py-6 text-center">
+  if(!tasks.roadmap_slug) return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6 text-center">
     <h1 className="text-[26px] font-extrabold">Tasks &amp; Report</h1>
     <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">No roadmap yet — your daily tasks will appear here once you have one.</p>
     <Link to="/" className="inline-block mt-5 bg-[#7C3AED] text-white font-bold px-6 py-3 rounded-full">Generate one in chat →</Link></div>;
@@ -64,7 +64,7 @@ export default function TasksReport(){
   const daysDone=progress?.days_done_count||0;
   const pct=progress?.percent||0;
   const weekNo=Math.ceil(currentDay/7);
-  return <div className="w-full max-w-none mx-auto px-4 md:px-6 xl:px-10 py-5 md:py-6">
+  return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
       <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Tasks &amp; Report</h1>

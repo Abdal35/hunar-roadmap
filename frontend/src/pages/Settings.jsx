@@ -55,7 +55,7 @@ export default function Settings(){
   };
   // Real browser permission request for notifications.
   const requestNotif=async()=>{ try{ if('Notification' in window){ const r=await Notification.requestPermission(); update({perm_notif:r==='granted'}); } }catch(e){} };
-  return <div className="w-full max-w-none mx-auto px-4 md:px-6 xl:px-10 py-5 md:py-6">
+  return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2 mb-4 md:mb-6">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
       <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Settings</h1>
