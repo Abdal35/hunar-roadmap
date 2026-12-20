@@ -12,10 +12,20 @@ export function ThemeProvider({children}){
       if(!hadFont&&s.default_font_size) setFontSizeState(s.default_font_size);
     }).catch(()=>{});
   },[]);
-  useEffect(()=>{ document.documentElement.classList.toggle('dark', theme==='dark'); localStorage.setItem('hunar-theme',theme) },[theme]);
-  useEffect(()=>{ localStorage.setItem('hunar-font-size',fontSize);
-    document.documentElement.style.fontSize = fontSize==='small'?'14px':fontSize==='large'?'18px':'16px' },[fontSize]);
-  return <ThemeCtx.Provider value={{theme,setTheme:setThemeState,fontSize,setFontSize:setFontSizeState}}>{children}</ThemeCtx.Provider>
+  useEffect(()=>{ document.documentElement.classList.toggle('dark', theme==='dark') },[theme]);
+  useEffect(()=>{ document.documentElement.style.fontSize = fontSize==='small'?'14px':fontSize==='large'?'18px':'16px' },[fontSize]);
+  // Only an explicit user choice is saved; until then the admin-set
+  // default theme/font keeps applying on every visit.
+  const setTheme=(v)=>{ localStorage.setItem('hunar-theme',v); setThemeState(v) };
+  const setFontSize=(v)=>{ localStorage.setItem('hunar-font-size',v); setFontSizeState(v) };
+  // Anonymous usage sharing (Settings -> Privacy): only when the user
+  // turned it ON, one count per browser session, no identity sent.
+  useEffect(()=>{ try{ const s=JSON.parse(localStorage.getItem('hunar-settings')||'{}');
+    if(s.usage===true && !sessionStorage.getItem('hunar-usage-pinged')){
+      sessionStorage.setItem('hunar-usage-pinged','1');
+      fetch('/api/usage/ping',{method:'POST'}).catch(()=>{});
+    } }catch(e){} },[]);
+  return <ThemeCtx.Provider value={{theme,setTheme,fontSize,setFontSize}}>{children}</ThemeCtx.Provider>
 }
 export const useTheme=()=>useContext(ThemeCtx);
 // Generic persisted settings (user Settings page)

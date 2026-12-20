@@ -78,7 +78,7 @@ export default function CompleteProfile(){
     catch(e2){ setErr(e2.network?'Backend is not reachable — your profile was not saved yet.':(e2.message||'Could not save profile')) }
     finally{ setBusy(false) } };
   const filled=[name,goal,level,time,finish,style,lang].filter(Boolean).length + (skills.length?1:0) + (interests.length?1:0);
-  return <div className="w-full max-w-[1440px] mx-auto px-4 md:px-6 py-5 md:py-6">
+  return <div className="w-full max-w-none mx-auto px-4 md:px-6 xl:px-10 py-5 md:py-6">
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2 mb-4 md:mb-6">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
       <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Edit Profile</h1>

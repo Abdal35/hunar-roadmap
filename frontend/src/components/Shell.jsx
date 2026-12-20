@@ -79,6 +79,7 @@ function CSDrawer({onClose}){
 }
 export default function Shell({showNew, onNew}){
   const site=useSite(); const siteName=site?.site_name||'Hunar';
+  useEffect(()=>{ if(siteName) document.title=siteName+' Roadmap — Chat-First AI Career Coach' },[siteName]);
   const [drawer,setDrawer]=useState(false);
   const [csOpen,setCsOpen]=useState(false);
   const [chatting,setChatting]=useState(false);

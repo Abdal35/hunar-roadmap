@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from ..auth import get_current_user
 from ..db import connect
 from ..services import build_today, compute_progress
+from ..providers import get_setting, set_setting
 from ..site_settings import get_site_setting
 
 router = APIRouter(tags=["progress"])
@@ -41,5 +42,20 @@ def reminders(user: dict = Depends(get_current_user)):
             "day": t["day"],
             "action": "tasks",
         }]
+    finally:
+        conn.close()
+
+
+@router.post("/api/usage/ping")
+def usage_ping():
+    """Anonymous usage count — sent ONLY when the user turned on
+    'Share anonymous usage data' in Settings. No user id, no content:
+    just a running total the admin can see in the settings table."""
+    conn = connect()
+    try:
+        n = int(get_setting(conn, "usage_ping_count", "0") or 0) + 1
+        set_setting(conn, "usage_ping_count", str(n))
+        conn.commit()
+        return {"ok": True}
     finally:
         conn.close()

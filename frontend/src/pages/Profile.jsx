@@ -23,8 +23,8 @@ export default function Profile(){
   const [p,setP]=useState(null); const [loaded,setLoaded]=useState(false);
   const [roadmap,setRoadmap]=useState(null); const [progress,setProgress]=useState(null);
   useEffect(()=>{ api.getProfile().then(d=>{ if(d && d.goal) setP(d); setLoaded(true) }).catch(()=>setLoaded(true)); api.getRoadmap().then(d=>setRoadmap(d.roadmap||null)).catch(()=>{}); api.getProgress().then(setProgress).catch(()=>{}) },[]);
-  if(!loaded) return <div className="w-full max-w-[1440px] mx-auto px-4 md:px-6 py-5 md:py-6"><p className="text-sm text-[#5B6472] dark:text-slate-400">Loading your profile…</p></div>;
-  if(!p) return <div className="w-full max-w-[1440px] mx-auto px-4 md:px-6 py-5 md:py-6 text-center">
+  if(!loaded) return <div className="w-full max-w-none mx-auto px-4 md:px-6 xl:px-10 py-5 md:py-6"><p className="text-sm text-[#5B6472] dark:text-slate-400">Loading your profile…</p></div>;
+  if(!p) return <div className="w-full max-w-none mx-auto px-4 md:px-6 xl:px-10 py-5 md:py-6 text-center">
     <h1 className="text-[26px] font-extrabold">Your profile is not complete yet</h1>
     <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">Complete your profile so Hunar can build a roadmap that fits you.</p>
     <Link to="/profile/complete" className="inline-block mt-5 bg-[#7C3AED] text-white font-bold px-6 py-3 rounded-full">Complete my profile →</Link></div>;
@@ -34,7 +34,7 @@ export default function Profile(){
   const name=p.name||user?.name||'';
   const skills=p.skills||[]; const interests=p.interests||[];
   const rPct=progress?.percent||0, rDay=progress?.current_day||0, rTotal=progress?.total_days||roadmap?.total_days||0, rDone=progress?.days_done_count||0, streak=progress?.streak||0, weekMin=progress?.time_this_week_minutes||0, weekDays=progress?.week_days||[];
-  return <div className="w-full max-w-[1440px] mx-auto px-4 md:px-6 py-5 md:py-6">
+  return <div className="w-full max-w-none mx-auto px-4 md:px-6 xl:px-10 py-5 md:py-6">
     {/* Banner header card — NO pagehead */}
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl overflow-hidden shadow-sm hunar-card relative">
       <div className="h-[100px] md:h-[120px] relative" style={{background:'linear-gradient(120deg,#7C3AED,#A78BFA 55%,#C4B5FD)'}}>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api, { saveAuth } from '../api';
 import AuthLayout, { Field, PasswordField, fieldInputCls, labelCls, submitBtnCls } from '../components/AuthLayout';
@@ -8,6 +8,8 @@ import GoogleSignIn from '../components/GoogleSignIn';
 export default function Register() {
   const nav = useNavigate(); const [name, setName] = useState(''); const [username, setUsername] = useState(''); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [confirm, setConfirm] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [regOpen, setRegOpen] = useState(true);
+  useEffect(()=>{ api.authConfig().then(c=>setRegOpen(!c.site || c.site.registration_open !== false)).catch(()=>{}) },[]);
   const submit = async (e) => {
     e.preventDefault(); setErr('');
     if (password !== confirm) { setErr('Passwords do not match.'); return; }
@@ -17,6 +19,7 @@ export default function Register() {
     finally { setBusy(false) }
   };
   return <AuthLayout title="Join" titleGrad="Hunar" formTitle="Create your account" formSub="It takes less than a minute — and it's free." switchText="Already have an account?" switchLink="/login" switchLabel="Log in">
+    {!regOpen && <p className="text-sm font-semibold text-[#5B21B6] bg-[#EDE9FE] rounded-xl px-3.5 py-3 mb-3">Registration is currently closed by the admin. Please log in if you already have an account.</p>}
     <form onSubmit={submit}>
       <label className={labelCls}>Your name</label>
       <Field icon={I.user({ width: 18, height: 18 })}>
@@ -35,7 +38,7 @@ export default function Register() {
       <label className={labelCls}>Confirm password</label>
       <PasswordField value={confirm} onChange={e => setConfirm(e.target.value)} placeholder="Repeat your password" required />
       {err && <p className="text-red-600 text-sm font-semibold mt-3">{err}</p>}
-      <button disabled={busy} className={submitBtnCls} style={{ background: 'linear-gradient(135deg,#A78BFA,#7C3AED)' }}>{busy ? 'Creating…' : 'Create account'}</button>
+      <button disabled={busy || !regOpen} className={submitBtnCls} style={{ background: 'linear-gradient(135deg,#A78BFA,#7C3AED)' }}>{busy ? 'Creating…' : 'Create account'}</button>
     </form>
     <GoogleSignIn label="Sign up with Google" onError={setErr} />
   </AuthLayout>;

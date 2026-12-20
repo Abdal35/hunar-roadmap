@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import api from '../api';
 import { allDays } from '../data';
 import I from '../components/icons';
+import { useSettings } from '../theme';
 
 
 function SubmitAssignment({day,onSubmit}){
+  const [settings]=useSettings(); const camOff=settings.perm_cam===false;
   const [link,setLink]=useState(''); const [busy,setBusy]=useState(false); const [note,setNote]=useState('');
   const sendFile=async(f)=>{ if(!f) return; setBusy(true); setNote('');
     try{ const fd=new FormData(); fd.append('file',f); await onSubmit(day,fd); setNote('Submitted: '+f.name) }
@@ -17,7 +19,7 @@ function SubmitAssignment({day,onSubmit}){
     <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">SUBMIT ASSIGNMENT</p>
     <div className="flex gap-2 mt-2 flex-wrap">
       <label className="flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] px-3 py-2 rounded-full cursor-pointer">{I.upload({width:14,height:14})} Upload file<input type="file" accept=".pdf,.xls,.xlsx,.doc,.docx" className="hidden" disabled={busy} onChange={e=>sendFile(e.target.files?.[0])}/></label>
-      <label className="flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] px-3 py-2 rounded-full cursor-pointer">{I.image({width:14,height:14})} Share picture<input type="file" accept="image/*" className="hidden" disabled={busy} onChange={e=>sendFile(e.target.files?.[0])}/></label>
+      <label title={camOff?'Camera / picture is off in Settings → Permissions':''} className={"flex items-center gap-1.5 text-[13px] font-bold text-[#7C3AED] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] px-3 py-2 rounded-full "+(camOff?'opacity-50 cursor-not-allowed':'cursor-pointer')}>{I.image({width:14,height:14})} Share picture<input type="file" accept="image/*" className="hidden" disabled={busy||camOff} onChange={e=>sendFile(e.target.files?.[0])}/></label>
     </div>
     <div className="flex gap-2 mt-2">
       <input value={link} onChange={e=>setLink(e.target.value)} placeholder="Paste assignment link (Drive, GitHub…)" className="flex-1 min-w-0 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-3.5 py-2 text-sm"/>
@@ -100,7 +102,7 @@ export default function Roadmap(){
         <DayDetail d={mobileDetail.d} flat/>
       </div>
     </div>}
-    <div className={"w-full max-w-[1440px] mx-auto px-4 md:px-6 py-4 md:py-6 "+(mobileDetail?'hidden md:block':'')}>
+    <div className={"w-full max-w-none mx-auto px-4 md:px-6 xl:px-10 py-4 md:py-6 "+(mobileDetail?'hidden md:block':'')}>
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
       <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Your Roadmap</h1>
