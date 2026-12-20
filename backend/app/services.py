@@ -9,7 +9,7 @@ from .groq import (_weeks_from_duration, build_template_roadmap, distinct_day,
                    resource_for_goal, slugify)
 from .llm import ProviderAuthError, generate_roadmap_via_llm, llm_available
 from .duration import extract_duration, parse_duration_weeks
-from .search import enrich_roadmap_links
+from .search import enrich_roadmap_links, tavily_configured
 
 
 def normalize_goal(goal: str) -> str:
@@ -221,14 +221,17 @@ def attach_roadmap(conn, user_id: int, slug: str):
 async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str = None, provider_id: str = None):
     """Returns (status, roadmap_dict). status is 'ready' or 'template'.
 
-    Flow: (1) find the closest roadmap in the DB library for the goal;
-    (2) if one fits the profile, serve it; (3) if it does not fit the
-    profile, customise it to the profile (level, duration, pace, known
-    skills) from the DB version as the base and SAVE the customised version
-    as a new entry in the DB; (4) if no roadmap is in the DB for that goal,
-    build a new one (LLM when a provider key is set, else the template) and
-    SAVE it to the DB. AI-built and customised roadmaps join the library
-    (is_library=1) so they are reused; the template stays user-only."""
+    Flow: (1) when a model/provider is actually available, the MODEL
+    builds the roadmap from the user's own goal + profile (level,
+    duration, pace, known skills) — the prebuilt library never shadows
+    a working model; (2) only when no provider is available (or the
+    model call fails) fall back to the DB library: serve a fitting
+    match, else customise the closest match to the profile and SAVE it;
+    (3) with no library match either, serve the honest labelled
+    template. Every path runs live link search (Tavily) when a key is
+    configured, so day links/videos match that day's topic instead of
+    the prebuilt pool. AI-built and customised roadmaps join the
+    library (is_library=1); the template stays user-only."""
     profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
     goal = (goal or profile.get("goal") or "").strip()
     level = profile.get("level") or "Beginner"
@@ -249,40 +252,20 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
     if not goal:
         goal = "Web Developer"
 
-    # Step (1) — library match. Our own trained ML matcher goes first;
-    # if it is confident, use its roadmap. Otherwise fall back to the
-    # rule-based matcher, which is unchanged.
-    matches = _ml_library_matches(conn, goal)
-    if not matches:
-        matches = find_library_matches(conn, goal)
-    if matches:
-        # Prefer a library roadmap that already fits this profile.
-        for row, _score in matches:
-            if profile_matches_roadmap(profile, row):
-                attach_roadmap(conn, user_id, row["slug"])
-                log_activity(conn, user_id, "roadmap_generated",
-                             f"Library roadmap served: {row['title']}")
-                conn.commit()
-                return "ready", get_roadmap(conn, row["slug"])
-        # None fits the profile: customise the best match and save the
-        # customised version as a NEW entry in the DB.
-        base = matches[0][0]
-        base_data = get_roadmap(conn, base["slug"])
-        data = customize_roadmap_for_profile(base_data, profile)
-        await enrich_roadmap_links(conn, data, goal)
-        save_roadmap_row(conn, data, 1, f"user:{user_id}")
-        attach_roadmap(conn, user_id, data["slug"])
-        log_activity(conn, user_id, "roadmap_generated",
-                     f"Library roadmap customised to profile: {data['title']} ({level}, {duration})")
-        conn.commit()
-        return "ready", get_roadmap(conn, data["slug"])
-
+    # Step (1) — the MODEL builds it. When a provider is available
+    # (Groq/Gemini/Claude key, or the Hunar Model server), the roadmap
+    # is generated from THIS user's goal and profile. The prebuilt
+    # library used to run first, so for every common goal the model
+    # never even saw the request and the same seeded topics/pool links
+    # came back every time. Library is now only the fallback for
+    # "no provider / model call failed" (e.g. Hunar Model server not
+    # running yet, or a rejected key — already marked down in admin).
     if llm_available(conn, provider_id):
         try:
-            data = await generate_roadmap_via_llm(conn, goal, level, duration, provider_id=provider_id)
+            data = await generate_roadmap_via_llm(
+                conn, goal, level, duration, provider_id=provider_id,
+                profile=profile)
         except ProviderAuthError:
-            # The active provider rejected its key: it is already marked
-            # down in the admin panel. Fall through to the template.
             data = None
         except Exception:
             data = None
@@ -295,6 +278,9 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
                     data, {"duration": duration, "level": level,
                            "time_per_day": profile.get("time_per_day"),
                            "skills": profile.get("skills")})
+            # Unique slug: never overwrite the seeded library roadmap
+            # for this goal — the AI version joins the library beside it.
+            data["slug"] = slugify(f"{goal} {level} {duration} ai")
             await enrich_roadmap_links(conn, data, goal)
             save_roadmap_row(conn, data, 1, f"user:{user_id}")
             attach_roadmap(conn, user_id, data["slug"])
@@ -302,6 +288,38 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
                          f"AI roadmap generated: {data['title']}")
             conn.commit()
             return "ready", get_roadmap(conn, data["slug"])
+
+    # Step (2) — library fallback (no working model). Our own trained
+    # ML matcher goes first; otherwise the rule-based matcher.
+    matches = _ml_library_matches(conn, goal)
+    if not matches:
+        matches = find_library_matches(conn, goal)
+    if matches:
+        # Prefer a library roadmap that already fits this profile —
+        # but only serve it AS-IS when live search is not configured.
+        # With a Tavily key, serving as-is would skip live search and
+        # hand back the prebuilt pool links/videos, so go through the
+        # customise+enrich path below instead.
+        if not tavily_configured(conn):
+            for row, _score in matches:
+                if profile_matches_roadmap(profile, row):
+                    attach_roadmap(conn, user_id, row["slug"])
+                    log_activity(conn, user_id, "roadmap_generated",
+                                 f"Library roadmap served: {row['title']}")
+                    conn.commit()
+                    return "ready", get_roadmap(conn, row["slug"])
+        # Customise the best match to the profile, live-search each
+        # day's links/video, and save as a NEW entry in the DB.
+        base = matches[0][0]
+        base_data = get_roadmap(conn, base["slug"])
+        data = customize_roadmap_for_profile(base_data, profile)
+        await enrich_roadmap_links(conn, data, goal)
+        save_roadmap_row(conn, data, 1, f"user:{user_id}")
+        attach_roadmap(conn, user_id, data["slug"])
+        log_activity(conn, user_id, "roadmap_generated",
+                     f"Library roadmap customised to profile: {data['title']} ({level}, {duration})")
+        conn.commit()
+        return "ready", get_roadmap(conn, data["slug"])
 
     # No match and (no provider key, or the provider failed): honest
     # labelled template.

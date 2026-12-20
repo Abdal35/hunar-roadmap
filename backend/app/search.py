@@ -92,10 +92,15 @@ def _pick(results):
     return links, video
 
 
-async def _search_one(client, key, topic):
+async def _search_one(client, key, topic, goal=""):
+    # Goal context keeps generic day titles ("Build your first page",
+    # "Practice day") on-topic instead of returning unrelated results.
+    query = f"{topic} tutorial"
+    if goal and goal.strip().lower() not in topic.lower():
+        query = f"{goal.strip()} — {topic} tutorial"
     resp = await client.post(TAVILY_URL, json={
         "api_key": key,
-        "query": f"{topic} tutorial",
+        "query": query,
         "search_depth": "basic",
         "max_results": 8,
         "include_answer": False,
@@ -141,7 +146,7 @@ async def enrich_roadmap_links(conn, data: dict, goal: str = "") -> dict:
         async def run(norm, topic):
             async with sem:
                 try:
-                    links, video = await _search_one(client, key, topic)
+                    links, video = await _search_one(client, key, topic, goal)
                 except Exception:
                     return norm, None
                 if links or video:
@@ -161,12 +166,25 @@ async def enrich_roadmap_links(conn, data: dict, goal: str = "") -> dict:
         except Exception:
             pass
 
+    # No URL repeats across days: search often returns the same top
+    # page/video for neighbouring topics — the first day keeps it,
+    # later days keep their existing links instead of a duplicate.
+    used = set()
     for d in days:
         hit = found.get(_norm_topic(d["title"]))
         if not hit:
+            for l in d.get("links") or []:
+                used.add(l.get("url"))
+            if (d.get("video") or {}).get("url"):
+                used.add(d["video"]["url"])
             continue
-        if hit["links"]:
-            d["links"] = hit["links"]
-        if hit["video"]:
+        fresh_links = [l for l in hit["links"] if l["url"] not in used]
+        if fresh_links:
+            d["links"] = fresh_links
+        for l in d.get("links") or []:
+            used.add(l.get("url"))
+        if hit["video"] and hit["video"]["url"] not in used:
             d["video"] = hit["video"]
+        if (d.get("video") or {}).get("url"):
+            used.add(d["video"]["url"])
     return data

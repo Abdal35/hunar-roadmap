@@ -249,16 +249,33 @@ def _ensure_complete_days(months, goal):
     return months
 
 
-async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 months", provider_id=None):
+async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 months", provider_id=None, profile=None):
     """Ask the ACTIVE provider for a structured roadmap JSON.
     Returns the roadmap dict or None on failure. Every day is complete
     (learn + video + links + assignment) — the prompt requires it, and
-    _ensure_complete_days fills anything the model left out."""
+    _ensure_complete_days fills anything the model left out. The user's
+    own profile (pace, known skills, learning style) goes into the
+    prompt so the model builds for THIS user, not a generic outline."""
     weeks_n = _weeks_from_duration(duration)
+    profile = profile or {}
+    extras = []
+    if profile.get("time_per_day"):
+        extras.append(f"studies {profile['time_per_day']} a day — size each "
+                      "day's material and assignment to fit that time")
+    if profile.get("skills"):
+        known = profile["skills"]
+        if isinstance(known, list):
+            known = ", ".join(known)
+        extras.append(f"already knows: {known} — do not re-teach those from "
+                      "zero, build on them")
+    if profile.get("learning_style"):
+        extras.append(f"prefers learning by {profile['learning_style']}")
+    profile_line = (" This learner " + "; ".join(extras) + ".") if extras else ""
     prompt = (
         f"Create a complete learning roadmap for a {level} learner who wants to become "
         f"a {goal} in {duration} — EXACTLY {weeks_n} weeks, {weeks_n * 7} days total, "
-        f"no more, no fewer. Reply with ONLY valid JSON, no markdown, "
+        f"no more, no fewer.{profile_line} "
+        "Reply with ONLY valid JSON, no markdown, "
         "no extra text, matching this exact shape:\n"
         '{"title": "...", "months": [{"title": "Month 1", "weeks": [{"week": 1, "title": "...", '
         '"days": [{"day": 1, "title": "...", "learn": ["...", "..."], '
