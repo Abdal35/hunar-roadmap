@@ -278,10 +278,10 @@ def ensure_local_hunar_model(conn) -> None:
         model_dir = Path(__file__).resolve().parent.parent.parent / "model"
         specs = [
             # slug, model id, display name, adapter folder, env url, default url
-            ("hunar-model-1-7b-v5", "hunar-1.7b-v5", "Hunar Model 1.7B (v5)",
+            ("hunar-model-1-7b-v5", "hunar-1.7b", "Hunar 1.7B",
              "hunar-lora-1.7b-v5", "HUNAR_MODEL_1_7B_URL",
              "http://localhost:8001/v1"),
-            ("hunar-model-4b-v5", "hunar-4b-v5", "Hunar Model 4B (v5)",
+            ("hunar-model-4b-v5", "hunar-4b-pro", "Hunar 4B Pro",
              "hunar-lora-4b-v5", "HUNAR_MODEL_4B_URL",
              "http://localhost:8002/v1"),
         ]
@@ -299,7 +299,15 @@ def ensure_local_hunar_model(conn) -> None:
                 continue
             if slug == "hunar-model-1-7b-v5":
                 v5_17b_ready = True
-            if get_custom_model(conn, slug) is not None:
+            existing = get_custom_model(conn, slug)
+            if existing is not None:
+                # Rename already-registered rows: no "v5" in the name
+                # shown to users (Hunar 1.7B / Hunar 4B Pro).
+                if (existing["display_name"] != label
+                        or existing["model"] != model_id):
+                    conn.execute(
+                        "UPDATE custom_models SET display_name = ?, "
+                        "model = ? WHERE slug = ?", (label, model_id, slug))
                 continue
             conn.execute(
                 "INSERT OR IGNORE INTO custom_models (slug, provider, model, "

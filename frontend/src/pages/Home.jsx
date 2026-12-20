@@ -33,9 +33,11 @@ export default function Home(){
   const [profile,setProfile]=useState(null); const [progress,setProgress]=useState(null);
   const [roadmap,setRoadmap]=useState(null); const [todayTask,setTodayTask]=useState(null);
   const [error,setError]=useState(''); const bottomRef=useRef(null); const nav=useNavigate(); const inputRef=useRef(null);
-  // Message hover actions (copy / reply): only the hovered (desktop) or
-  // tapped (mobile) message shows its toolbar — never under every message.
-  const [copiedIdx,setCopiedIdx]=useState(null); const [activeMsg,setActiveMsg]=useState(null); const [replyTo,setReplyTo]=useState(null);
+  // Message actions: a small 3-dots (⋯) button under each message;
+  // clicking it opens a Copy / Reply menu (like ChatGPT / Muse).
+  const [copiedIdx,setCopiedIdx]=useState(null); const [menuMsg,setMenuMsg]=useState(null); const [replyTo,setReplyTo]=useState(null);
+  // Outside click / Esc closes the 3-dots menu.
+  useEffect(()=>{ if(menuMsg===null) return; const h=()=>setMenuMsg(null); const k=(e)=>{ if(e.key==='Escape') setMenuMsg(null); }; document.addEventListener('mousedown',h); document.addEventListener('touchstart',h); document.addEventListener('keydown',k); return ()=>{ document.removeEventListener('mousedown',h); document.removeEventListener('touchstart',h); document.removeEventListener('keydown',k); } },[menuMsg]);
   // "Your profile is ready" card: shown ONLY in the session where the
   // profile was just completed (the turn that finishes it). It never
   // reappears on later visits — the profile is edited on the Profile page.
@@ -102,7 +104,7 @@ export default function Home(){
     if(!getToken()){ setShowAuthPrompt(true); return; }
     const msg=(text||input).trim(); if(!msg||generating) return;
     const quote=!text&&replyTo?replyTo.text:null;
-    setInput(''); setReplyTo(null); setActiveMsg(null); setError(''); setRoadmapReady(null); setShowProfileCard(false);
+    setInput(''); setReplyTo(null); setMenuMsg(null); setError(''); setRoadmapReady(null); setShowProfileCard(false);
     const wasComplete=profileComplete;
     const next=[...msgs,{role:'user',text:msg,...(quote?{quote}:{})}]; setMsgs(next);
     setGenerating(true); setBuildingRoadmap(isRoadmapRequest(msg)); const startedAt=Date.now();
@@ -130,7 +132,7 @@ export default function Home(){
   // Start a new chat: a NEW thread on the backend. The previous thread is
   // never deleted or cleared — it stays in "Your chats". A guest is asked
   // to log in instead (no thread can be created without an account).
-  const startNew=async()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setHistoryOpen(false); setReplyTo(null); setActiveMsg(null); setMsgs([]); setRoadmapReady(null); setEngaging([]); setError(''); setThreadId(null); setShowProfileCard(false);
+  const startNew=async()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setHistoryOpen(false); setReplyTo(null); setMenuMsg(null); setMsgs([]); setRoadmapReady(null); setEngaging([]); setError(''); setThreadId(null); setShowProfileCard(false);
     try{ localStorage.removeItem(ACTIVE_THREAD_KEY); }catch(e){}
     try{ const t=await api.createChatThread(); setThreadId(t.id); try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(t.id)); }catch(e){} }catch(e){ /* send() creates one on demand */ } };
   // Copy a message (real clipboard, with fallback for older browsers).
@@ -138,7 +140,7 @@ export default function Home(){
     catch(e){ const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); }catch(err){} ta.remove(); }
     setCopiedIdx(i); setTimeout(()=>setCopiedIdx(c=>c===i?null:c),1600); };
   // Reply to a message: quote bar above the input, focus the input.
-  const startReply=(m)=>{ setReplyTo({role:m.role,text:m.text}); setActiveMsg(null); setTimeout(()=>inputRef.current?.focus(),30); };
+  const startReply=(m)=>{ setReplyTo({role:m.role,text:m.text}); setMenuMsg(null); setTimeout(()=>inputRef.current?.focus(),30); };
   // Plus menu upload: text files are read and sent as chat context;
   // other files are announced by name (same as the CV upload note).
   const onUpload=async(file)=>{ setPlusOpen(false); if(!file) return;
@@ -224,17 +226,23 @@ export default function Home(){
       </div>
       <div className="flex-1 py-4 space-y-5 overflow-y-auto">
         {msgs.map((m,i)=><div key={i} className={"flex "+(m.role==='user'?'justify-end':'justify-start')}>
-          <div className="group relative max-w-[85%]" onClick={()=>setActiveMsg(a=>a===i?null:i)}>
+          <div className="relative max-w-[85%]">
             <div className={"rounded-2xl px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap break-words "+(m.role==='user'?'bg-[#7C3AED] text-white rounded-br-md':'bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-bl-md shadow-sm')}>
               {m.quote && <span className={"block mb-2 pl-2.5 border-l-[3px] text-[13px] leading-snug line-clamp-2 "+(m.role==='user'?'border-white/50 text-white/85':'border-[#C4B5FD] text-[#5B6472] dark:text-slate-400')}>{m.quote}</span>}
               {m.text}{m.role==='agent' && m.meta?.model_label && <span className="block mt-1.5 text-[11px] font-semibold text-[#7C3AED] dark:text-[#8B5CF6]">{m.meta.model_label}</span>}
             </div>
-            {/* Copy / Reply toolbar — visible ONLY on hover (desktop),
-                keyboard focus, or tap (mobile). Nothing shows under
-                every message. */}
-            <div className={"absolute -bottom-6 z-10 flex items-center gap-0.5 bg-white dark:bg-[#1E1E30] border border-[#DDD6FE] dark:border-[#34344E] rounded-full shadow-lg p-0.5 transition-all duration-150 "+(m.role==='user'?'left-2':'right-2')+" "+(activeMsg===i?'opacity-100 translate-y-0 pointer-events-auto':'opacity-0 translate-y-1 pointer-events-none group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto')}>
-              <button type="button" title="Copy" aria-label="Copy message" onClick={e=>{e.stopPropagation(); copyMsg(i,m.text);}} className={"h-8 rounded-full flex items-center justify-center gap-1 px-2 text-[12px] font-bold transition "+(copiedIdx===i?'text-green-600 bg-green-50 dark:bg-green-500/10':'text-[#5B6472] dark:text-slate-300 hover:bg-[#EDE9FE] dark:hover:bg-white/10 hover:text-[#7C3AED] dark:hover:text-[#8B5CF6]')}>{copiedIdx===i?<>{I.check({width:15,height:15})}Copied</>:I.copy({width:15,height:15})}</button>
-              <button type="button" title="Reply" aria-label="Reply to message" onClick={e=>{e.stopPropagation(); startReply(m);}} className="w-8 h-8 rounded-full flex items-center justify-center text-[#5B6472] dark:text-slate-300 hover:bg-[#EDE9FE] dark:hover:bg-white/10 hover:text-[#7C3AED] dark:hover:text-[#8B5CF6] transition">{I.reply({width:15,height:15})}</button>
+            {/* 3-dots (⋯) button under the message — click opens the
+                Copy / Reply menu, like ChatGPT / Muse. */}
+            <div className={"relative flex mt-0.5 "+(m.role==='user'?'justify-end':'justify-start')} onMouseDown={e=>e.stopPropagation()} onTouchStart={e=>e.stopPropagation()}>
+              <button type="button" title="More" aria-label="Message options" aria-haspopup="menu" aria-expanded={menuMsg===i} onClick={()=>setMenuMsg(v=>v===i?null:i)} className={"w-8 h-6 rounded-full flex items-center justify-center transition "+(menuMsg===i?'bg-[#DDD6FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#9AA3B2] dark:text-slate-500 hover:bg-[#EDE9FE] dark:hover:bg-white/10 hover:text-[#7C3AED] dark:hover:text-[#8B5CF6]')}>{I.dots({width:18,height:18})}</button>
+              {menuMsg===i && <div role="menu" className={"absolute top-7 z-30 w-44 bg-white dark:bg-[#1E1E30] border border-[#DDD6FE] dark:border-[#34344E] rounded-2xl shadow-2xl p-1.5 "+(m.role==='user'?'right-0':'left-0')}>
+                <button type="button" role="menuitem" onClick={()=>{ copyMsg(i,m.text); setTimeout(()=>setMenuMsg(null),700); }} className={"w-full flex items-center gap-2.5 text-left px-3 py-2.5 rounded-xl text-[14px] font-semibold transition "+(copiedIdx===i?'text-green-600 bg-green-50 dark:bg-green-500/10':'text-[#1E1B4B] dark:text-slate-100 hover:bg-[#EDE9FE] dark:hover:bg-white/10')}>
+                  <span className={copiedIdx===i?'text-green-600':'text-[#7C3AED] dark:text-[#8B5CF6]'}>{copiedIdx===i?I.check({width:16,height:16}):I.copy({width:16,height:16})}</span>{copiedIdx===i?'Copied':'Copy'}
+                </button>
+                <button type="button" role="menuitem" onClick={()=>startReply(m)} className="w-full flex items-center gap-2.5 text-left px-3 py-2.5 rounded-xl text-[14px] font-semibold text-[#1E1B4B] dark:text-slate-100 hover:bg-[#EDE9FE] dark:hover:bg-white/10 transition">
+                  <span className="text-[#7C3AED] dark:text-[#8B5CF6]">{I.reply({width:16,height:16})}</span>Reply
+                </button>
+              </div>}
             </div>
           </div></div>)}
         {showProfileCard && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm">
