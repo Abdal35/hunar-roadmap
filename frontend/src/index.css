@@ -22,7 +22,18 @@ input:focus,textarea:focus,select:focus{border-color:#7C3AED!important;box-shado
    proportions, colours and layout never change and the sides never go
    empty or over-expanded. Content widths stay the final 940px (chat)
    / 1100px (pages); only the scale factor follows the screen width.
-   Mobile (<768px) is untouched: no scaling, final mobile design. */
+   Mobile (<768px) is untouched: no scaling, final mobile design.
+   Screen-height sizes MUST be divided by the same zoom factor: a plain
+   100vh under zoom renders zoom-times taller than the screen, which
+   pushed the chat box below the fold and forced scrolling on zoom-out
+   (and left an empty strip at the bottom on zoom-in). Dividing keeps
+   the shell exactly one screen tall at every zoom — fixed in place,
+   no page scroll, theme untouched. */
 @media (min-width:768px){
-  html{zoom:clamp(0.8,calc(100vw / 1280px),1.6)}
+  :root{--hunar-z:clamp(0.6,calc(100vw / 1280px),1.67)}
+  html{zoom:var(--hunar-z)}
+  .h-screen{height:calc(100vh / var(--hunar-z))}
+  .min-h-screen{min-height:calc(100vh / var(--hunar-z))}
+  .md\:min-h-\[100dvh\]{min-height:calc(100dvh / var(--hunar-z))}
+  .max-h-\[90vh\]{max-height:calc(90vh / var(--hunar-z))}
 }
