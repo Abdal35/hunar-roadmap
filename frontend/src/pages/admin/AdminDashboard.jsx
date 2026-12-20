@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../../api';
 import { AdminPage, AdminHeader, StatusPill, adminCard } from '../../components/AdminUI';
 import { I } from '../../components/icons';
+import ProviderLogo from '../../components/ProviderLogo';
 
 const card = `${adminCard} p-5 h-full flex flex-col`;
 const chip = 'w-10 h-10 rounded-xl bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#A78BFA] flex items-center justify-center shrink-0';
@@ -146,7 +147,7 @@ export default function AdminDashboard() {
     Promise.all([api.adminProviders(), api.adminCustomModels().catch(() => [])]).then(([d, models]) => {
       const list = d.providers || []; const activeId = d.active_provider;
       const custom = (Array.isArray(models) ? models : []).find(m => m.id === activeId);
-      if (custom) setProvider({ name: custom.display_name || custom.model, active_model: custom.model, key_set: custom.key_set, status: custom.status, custom: true });
+      if (custom) setProvider({ name: custom.display_name || custom.model, display_name: custom.display_name, provider: custom.provider, provider_name: custom.provider_name, model: custom.model, active_model: custom.model, key_set: custom.key_set, status: custom.status, custom: true });
       else { const active = list.find(p => p.slug === activeId); if (active) setProvider(active); }
     }).catch(() => {});
   }, []);
@@ -281,7 +282,7 @@ export default function AdminDashboard() {
           <StatusPill tone={operational ? 'ok' : 'warn'}>{operational ? '● Operational' : '● Check needed'}</StatusPill>
         </div>
         <div className="flex items-center gap-3 mt-4">
-          <img src="/assets/hunar-logo-symbol.png" alt="" className="w-10 h-10 object-contain shrink-0" />
+          <ProviderLogo m={provider || {name:'Hunar'}} size={40} />
           <div className="min-w-0">
             <p className="font-bold text-[15px] leading-snug truncate">{provider ? `${provider.name} · ${provider.active_model || ''}` : '—'}</p>
             <p className={muted}>{provider ? (provider.custom ? 'Custom model · key set' : provider.key_set ? 'Key set' : 'No key set yet') : 'No provider data yet.'}</p>

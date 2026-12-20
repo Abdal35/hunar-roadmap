@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api, { getToken, getUser } from '../api';
 import I from '../components/icons';
+import ProviderLogo from '../components/ProviderLogo';
 import { useSettings } from '../theme';
 
 const ROTATING=['Building your day-by-day plan…','Picking the best videos for you…','Lining up your first week…','Checking the links still work…','Almost there — your roadmap is taking shape…'];
@@ -17,17 +18,6 @@ const ACTIVE_THREAD_KEY='hunar_active_thread';
 // "26 Nov 2026 · Thu" — readable date and weekday for each chat.
 const formatThreadDate=(iso)=>{ try{ const d=new Date(iso); if(isNaN(d)) return ''; return d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' · '+d.toLocaleDateString('en-GB',{weekday:'short'}); }catch(e){ return '' } };
 
-// Real provider icons: Hunar uses the website logo; others get their
-// brand-style mark. Only admin-configured models ever reach this list.
-function ModelIcon({m}){
-  const key=((m.id||'')+' '+(m.label||'')+' '+(m.model||'')).toLowerCase();
-  if(key.includes('hunar')||key.includes('custom')) return <img src="/assets/hunar-logo-symbol.png" alt="" className="w-8 h-8 object-contain shrink-0"/>;
-  if(key.includes('groq')) return <span className="w-8 h-8 rounded-full bg-[#F55036] text-white flex items-center justify-center shrink-0 font-extrabold text-[15px]">G</span>;
-  if(key.includes('gemini')||key.includes('google')) return <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[#4285F4] to-[#9B72CB] text-white flex items-center justify-center shrink-0">{I.sparkles({width:16,height:16})}</span>;
-  if(key.includes('claude')||key.includes('anthropic')) return <span className="w-8 h-8 rounded-full bg-[#D97757] text-white flex items-center justify-center shrink-0 font-extrabold text-[16px]">✳</span>;
-  if(key.includes('openai')||key.includes('gpt')) return <span className="w-8 h-8 rounded-full bg-black text-white flex items-center justify-center shrink-0 font-extrabold text-[14px]">◎</span>;
-  return <span className="w-8 h-8 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.sparkles({width:16,height:16})}</span>;
-}
 export default function Home(){
   // A guest has no token: the Home page is public for them (welcome only,
   // no personal data), and any use of a feature shows the login prompt.
@@ -272,7 +262,7 @@ export default function Home(){
             <p className="px-3 pt-2 pb-1.5 text-xs font-bold uppercase tracking-wide text-[#5B6472] dark:text-slate-400">Model</p>
             {models.length===0 ? <p className="px-3 pb-2.5 text-[13px] text-[#5B6472] dark:text-slate-400">No model is configured yet. Add one in the Admin Panel.</p> :
               models.map(m=><button key={m.id} type="button" onClick={()=>pickModel(m.id)} className={"w-full flex items-center gap-2.5 text-left px-3 py-2.5 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10 "+(m.id===providerId?'bg-[#EDE9FE]/70 dark:bg-white/10':'')}>
-                <ModelIcon m={m}/>
+                <ProviderLogo m={m}/>
                 <span className="flex-1 min-w-0"><span className="block text-[14px] font-bold truncate">{m.label}</span>{m.model && <span className="block text-xs text-[#5B6472] dark:text-slate-400 truncate">{m.model}</span>}</span>
                 {m.id===providerId && <><span className="text-[11px] font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] px-2 py-0.5 rounded-full shrink-0">Active</span><span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I.check({width:17,height:17})}</span></>}
               </button>)}

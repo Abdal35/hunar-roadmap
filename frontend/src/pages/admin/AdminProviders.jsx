@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../api';
 import { AdminPage, AdminHeader } from '../../components/AdminUI';
+import ProviderLogo from '../../components/ProviderLogo';
 
 const card = 'bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-sm';
 const inputCls = 'w-full bg-[#F5F3FF] dark:bg-white/5 border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3 py-2.5 text-sm outline-none focus:border-[#7C3AED]';
@@ -173,7 +174,7 @@ export default function AdminProviders() {
         if (p.active_model && !modelOptions.includes(p.active_model)) modelOptions.unshift(p.active_model);
         return <div key={p.slug} className={card + ' p-5 flex flex-col ' + (isActive ? 'ring-2 ring-[#7C3AED]' : '')}>
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-extrabold">{p.name}</h2>
+            <h2 className="text-lg font-extrabold flex items-center gap-2.5"><ProviderLogo m={p} size={36}/>{p.name}</h2>
             <div className="flex gap-1.5 flex-wrap justify-end">
               {isActive && <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#7C3AED] text-white">ACTIVE</span>}
               {p.status === 'down'
@@ -223,7 +224,9 @@ export default function AdminProviders() {
           const isEditing = editing === m.slug;
           return <div key={m.slug} className={'border rounded-2xl p-4 ' + (isActive ? 'border-[#7C3AED] ring-1 ring-[#7C3AED]' : 'border-[#EDE9FE] dark:border-white/10')}>
             <div className="flex items-start justify-between gap-3 flex-wrap">
-              <div>
+              <div className="flex items-start gap-3 min-w-0">
+                <ProviderLogo m={m} size={40}/>
+                <div className="min-w-0">
                 <p className="font-extrabold text-[15px]">{m.display_name} {isActive && <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#7C3AED] text-white ml-1 align-middle">ACTIVE</span>}</p>
                 <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-0.5">{m.provider_name} · <span className="font-mono">{m.model}</span></p>
                 <p className="text-[12px] text-[#5B6472] dark:text-slate-400 font-mono break-all">{m.base_url}</p>
@@ -233,6 +236,7 @@ export default function AdminProviders() {
                   {m.status === 'down' && m.last_error ? ' — ' + m.last_error : ''}
                   {!m.is_active && ' · Disabled'}
                 </p>
+                </div>
               </div>
               <div className="flex gap-2 flex-wrap">
                 <button className={btnGhost} disabled={busy['test:' + m.id]} onClick={() => test(m.id)}>{busy['test:' + m.id] ? 'Testing…' : 'Test'}</button>
@@ -273,7 +277,7 @@ export default function AdminProviders() {
           <p className="text-[12px] font-bold text-[#5B6472] dark:text-slate-400 mt-4 mb-2">STEP 1 — Pick a provider</p>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
             {presets.map((pr) => <button key={pr.key} onClick={() => { setAddPreset(pr.key); setFetched(null); setAddModel(''); setAddName(''); }}
-              className={'text-left rounded-xl border px-3 py-2.5 text-sm font-bold ' + (addPreset === pr.key ? 'border-[#7C3AED] ring-1 ring-[#7C3AED] bg-[#F5F3FF] dark:bg-[#7C3AED]/10' : 'border-[#DDD6FE] dark:border-[#262640]')}>{pr.name}</button>)}
+              className={'flex items-center gap-2.5 text-left rounded-xl border px-3 py-2.5 text-sm font-bold ' + (addPreset === pr.key ? 'border-[#7C3AED] ring-1 ring-[#7C3AED] bg-[#F5F3FF] dark:bg-[#7C3AED]/10' : 'border-[#DDD6FE] dark:border-[#262640]')}><ProviderLogo m={{provider:pr.key,name:pr.name}} size={28}/>{pr.name}</button>)}
             <button onClick={() => { setAddPreset('custom'); setFetched(null); setAddModel(''); setAddName(''); }}
               className={'text-left rounded-xl border px-3 py-2.5 text-sm font-bold ' + (addPreset === 'custom' ? 'border-[#7C3AED] ring-1 ring-[#7C3AED] bg-[#F5F3FF] dark:bg-[#7C3AED]/10' : 'border-[#DDD6FE] dark:border-[#262640]')}>Custom (own URL)</button>
           </div>

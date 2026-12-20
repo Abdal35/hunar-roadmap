@@ -336,7 +336,7 @@ def list_chat_models(conn) -> list:
     for slug in PROVIDERS:
         pub = provider_public(conn, slug)
         if pub["key_set"]:
-            out.append({"id": slug, "label": pub["name"],
+            out.append({"id": slug, "label": pub["name"], "provider": slug,
                         "model": pub["active_model"],
                         "is_active": slug == active})
     for row in conn.execute(
@@ -345,7 +345,7 @@ def list_chat_models(conn) -> list:
         pub = custom_model_public(row)
         if pub["key_set"]:
             out.append({"id": pub["id"], "label": pub["display_name"],
-                        "model": pub["model"],
+                        "provider": pub["provider"], "model": pub["model"],
                         "is_active": pub["id"] == active})
     return out
 
