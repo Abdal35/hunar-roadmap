@@ -235,6 +235,7 @@ export default function AdminProviders() {
                 </p>
               </div>
               <div className="flex gap-2 flex-wrap">
+                <button className={btnGhost} disabled={busy['test:' + m.id]} onClick={() => test(m.id)}>{busy['test:' + m.id] ? 'Testing…' : 'Test'}</button>
                 {!isActive && <button className={btnGhost} disabled={busy['actm:' + m.slug] || !m.key_set} onClick={() => activateModel(m.slug)}>Make active</button>}
                 <button className={btnGhost} onClick={() => {
                   setEditing(isEditing ? null : m.slug);
@@ -243,6 +244,8 @@ export default function AdminProviders() {
                 <button className="border border-red-200 dark:border-red-900/50 text-red-600 font-bold px-4 py-2.5 rounded-full text-sm" disabled={busy['del:' + m.slug]} onClick={() => delModel(m.slug, m.display_name)}>Delete</button>
               </div>
             </div>
+            {testRes[m.id] && <p className={'mt-3 text-[13px] font-semibold ' + (testRes[m.id].ok ? 'text-green-600 dark:text-green-300' : 'text-red-600 dark:text-red-300')}>
+              {testRes[m.id].ok ? `Connection OK — ${testRes[m.id].latency_ms ?? '?'} ms` : `Failed — ${testRes[m.id].error || 'unknown error'}`}</p>}
             {isEditing && <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4">
               <input className={inputCls} placeholder="Display name" value={editForm.display_name || ''} onChange={(e) => setEditForm((f) => ({ ...f, display_name: e.target.value }))} />
               <input className={inputCls} placeholder="Model id" value={editForm.model || ''} onChange={(e) => setEditForm((f) => ({ ...f, model: e.target.value }))} />

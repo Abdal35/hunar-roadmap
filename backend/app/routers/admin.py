@@ -524,7 +524,9 @@ def set_provider_model(slug: str, body: ProviderModelIn, admin: dict = Depends(r
 @router.post("/providers/{slug}/test")
 async def test_provider_endpoint(slug: str, admin: dict = Depends(require_admin)):
     slug = slug.lower()
-    if slug not in prov.PROVIDERS:
+    # Built-in providers (groq/gemini/claude) and custom models
+    # (custom:<slug>, e.g. the trained Hunar Model) can both be tested.
+    if slug not in prov.PROVIDERS and not slug.startswith(prov.CUSTOM_PREFIX):
         raise HTTPException(status_code=404, detail="Unknown provider")
     conn = connect()
     try:

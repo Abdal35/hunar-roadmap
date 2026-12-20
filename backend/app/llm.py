@@ -351,6 +351,7 @@ async def test_provider(conn, provider_id: str):
         prov.set_provider_status(conn, pid, "down", str(e))
         return {"ok": False, "error": str(e)[:300]}
     except LLMError as e:
+        prov.set_provider_status(conn, pid, "down", str(e))
         return {"ok": False, "error": str(e)[:300]}
     prov.set_provider_status(conn, pid, "ok", "")
     return {"ok": True, "latency_ms": latency, "reply": text.strip()[:50]}
