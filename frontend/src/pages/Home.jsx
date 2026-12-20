@@ -235,7 +235,12 @@ export default function Home(){
                 Copy / Reply menu, like ChatGPT / Muse. */}
             <div className={"relative flex mt-0.5 "+(m.role==='user'?'justify-end':'justify-start')} onMouseDown={e=>e.stopPropagation()} onTouchStart={e=>e.stopPropagation()}>
               <button type="button" title="More" aria-label="Message options" aria-haspopup="menu" aria-expanded={menuMsg===i} onClick={()=>setMenuMsg(v=>v===i?null:i)} className={"w-8 h-6 rounded-full flex items-center justify-center transition "+(menuMsg===i?'bg-[#DDD6FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#9AA3B2] dark:text-slate-500 hover:bg-[#EDE9FE] dark:hover:bg-white/10 hover:text-[#7C3AED] dark:hover:text-[#8B5CF6]')}>{I.dots({width:18,height:18})}</button>
-              {menuMsg===i && <div role="menu" className={"absolute top-7 z-30 w-44 bg-white dark:bg-[#1E1E30] border border-[#DDD6FE] dark:border-[#34344E] rounded-2xl shadow-2xl p-1.5 "+(m.role==='user'?'right-0':'left-0')}>
+              {menuMsg===i && <div role="menu" className={"absolute top-8 z-30 w-44 bg-white dark:bg-[#1E1E30] border border-[#DDD6FE] dark:border-[#34344E] rounded-2xl shadow-2xl p-1.5 "+(m.role==='user'?'right-0':'left-0')}>
+                {/* Tail (chonch) on the top edge, pointing up at the
+                    3-dots button that opened this menu. Dots button is
+                    32px wide, so its centre is 16px from the menu edge;
+                    the 14px tail is offset 9px to centre on it. */}
+                <span data-testid="dots-menu-tail" aria-hidden="true" className={"absolute -top-[7px] w-3.5 h-3.5 bg-white dark:bg-[#1E1E30] border-l border-t border-[#DDD6FE] dark:border-[#34344E] rotate-45 "+(m.role==='user'?'right-[9px]':'left-[9px]')}/>
                 <button type="button" role="menuitem" onClick={()=>{ copyMsg(i,m.text); setTimeout(()=>setMenuMsg(null),700); }} className={"w-full flex items-center gap-2.5 text-left px-3 py-2.5 rounded-xl text-[14px] font-semibold transition "+(copiedIdx===i?'text-green-600 bg-green-50 dark:bg-green-500/10':'text-[#1E1B4B] dark:text-slate-100 hover:bg-[#EDE9FE] dark:hover:bg-white/10')}>
                   <span className={copiedIdx===i?'text-green-600':'text-[#7C3AED] dark:text-[#8B5CF6]'}>{copiedIdx===i?I.check({width:16,height:16}):I.copy({width:16,height:16})}</span>{copiedIdx===i?'Copied':'Copy'}
                 </button>

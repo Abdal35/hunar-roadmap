@@ -34,9 +34,9 @@ except ImportError as e:
 ROOT = Path(__file__).resolve().parent.parent
 VARIANTS = {
     "1.7b": dict(base="Qwen/Qwen3-1.7B", adapter="hunar-lora-1.7b-v5",
-                 port=8001, model_id="hunar-1.7b"),
+                 port=8001, model_id="Qwen 3-1.7B"),
     "4b": dict(base="Qwen/Qwen3-4B", adapter="hunar-lora-4b-v5",
-               port=8002, model_id="hunar-4b-pro"),
+               port=8002, model_id="Qwen 3-4B"),
     "old": dict(base="Qwen/Qwen3-1.7B", adapter="hunar-lora",
                 port=8001, model_id="hunar"),
 }
