@@ -15,3 +15,14 @@ input:focus,textarea:focus,select:focus{border-color:#7C3AED!important;box-shado
 .hunar-row{transition:background .15s ease;border-radius:10px}
 .hunar-row:hover{background:#F5F3FF}
 .dark .hunar-row:hover{background:rgba(124,58,237,.12)}
+/* Proportional desktop fit (final theme, 2026-12-20): the design was
+   finalised at 100% on a ~1280px-wide laptop. On any other laptop /
+   browser zoom (60%-110%+) the WHOLE UI scales up or down together —
+   text, boxes, side rail, spacing — like the same picture resized, so
+   proportions, colours and layout never change and the sides never go
+   empty or over-expanded. Content widths stay the final 940px (chat)
+   / 1100px (pages); only the scale factor follows the screen width.
+   Mobile (<768px) is untouched: no scaling, final mobile design. */
+@media (min-width:768px){
+  html{zoom:clamp(0.8,calc(100vw / 1280px),1.6)}
+}
