@@ -40,5 +40,7 @@ export const I={
   code:(p)=><svg {...P()} {...p}><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>,
   palette:(p)=><svg {...P()} {...p}><circle cx="12" cy="12" r="10"/><circle cx="8.5" cy="10" r="1" fill="currentColor"/><circle cx="12" cy="7.5" r="1" fill="currentColor"/><circle cx="15.5" cy="10" r="1" fill="currentColor"/><path d="M12 22a2.5 2.5 0 0 1 0-5h2a4 4 0 0 0 4-4"/></svg>,
   logout:(p)=><svg {...P()} {...p}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>,
+  copy:(p)=><svg {...P()} {...p}><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>,
+  reply:(p)=><svg {...P()} {...p}><path d="m9 17-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>,
 };
 export default I;
