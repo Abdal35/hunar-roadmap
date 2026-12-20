@@ -11,14 +11,21 @@ once; our adapter is model/hunar-lora/. CPU works but is slow; a GPU is
 used automatically when available.
 """
 import os
+import sys
 from pathlib import Path
 
-import torch
-import uvicorn
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
-from peft import PeftModel
-from transformers import AutoModelForCausalLM, AutoTokenizer
+try:
+    import torch
+    import uvicorn
+    from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+except ImportError as e:
+    print(f"Missing package: {e.name}")
+    print("Pehle ye install karo, phir script dobara chalao:")
+    print("    pip install fastapi uvicorn transformers peft torch")
+    sys.exit(1)
 
 ADAPTER = Path(__file__).resolve().parent.parent / "model" / "hunar-lora"
 BASE = os.environ.get("HUNAR_BASE_MODEL", "Qwen/Qwen3-1.7B")
@@ -32,6 +39,11 @@ model.eval()
 print("Hunar Model ready at http://localhost:8001/v1", flush=True)
 
 app = FastAPI()
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "model": "hunar", "device": device}
 
 
 @app.get("/v1/models")
