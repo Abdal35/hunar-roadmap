@@ -264,26 +264,56 @@ def resolve_active_provider(conn) -> dict:
 
 
 def ensure_local_hunar_model(conn) -> None:
-    """Register our own trained model (model/hunar-lora, served locally on
-    port 8001) so 'Hunar Model' shows in Admin Providers and the chat
-    model switcher on a fresh/local install too — not only in Codespace.
+    """Register our own trained models so they show in Admin Providers and
+    the chat model switcher on a fresh/local install too.
+
+    v5 models (Qwen3-1.7B on port 8001, Qwen3-4B on port 8002) register
+    ONLY when their trained adapter folder really exists (or an env URL
+    points at a running server) — never show a model that is not there.
+    The old v2 adapter keeps working until the v5 1.7B adapter replaces it.
     Never overwrites an existing row or changes the active provider."""
     try:
-        if get_custom_model(conn, "hunar-model") is not None:
-            return
         from pathlib import Path
-        adapter = Path(__file__).resolve().parent.parent.parent / "model" / "hunar-lora"
-        base_url = (os.environ.get("HUNAR_MODEL_URL") or "").strip()
-        if not base_url and not adapter.exists():
-            return
         from .db import now_iso
-        conn.execute(
-            "INSERT OR IGNORE INTO custom_models (slug, provider, model, "
-            "display_name, base_url, api_key_encrypted, is_active, status, "
-            "last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'unknown', '', ?)",
-            ("hunar-model", "custom", "hunar", "Hunar Model",
-             base_url or "http://localhost:8001/v1",
-             encrypt_key("hunar"), now_iso()))
+        model_dir = Path(__file__).resolve().parent.parent.parent / "model"
+        specs = [
+            # slug, model id, display name, adapter folder, env url, default url
+            ("hunar-model-1-7b-v5", "hunar-1.7b-v5", "Hunar Model 1.7B (v5)",
+             "hunar-lora-1.7b-v5", "HUNAR_MODEL_1_7B_URL",
+             "http://localhost:8001/v1"),
+            ("hunar-model-4b-v5", "hunar-4b-v5", "Hunar Model 4B (v5)",
+             "hunar-lora-4b-v5", "HUNAR_MODEL_4B_URL",
+             "http://localhost:8002/v1"),
+        ]
+        v5_17b_ready = False
+        for slug, model_id, label, folder, env_name, default_url in specs:
+            adapter = model_dir / folder / "adapter_model.safetensors"
+            base_url = (os.environ.get(env_name) or "").strip()
+            if not base_url and not adapter.exists():
+                continue
+            if slug == "hunar-model-1-7b-v5":
+                v5_17b_ready = True
+            if get_custom_model(conn, slug) is not None:
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO custom_models (slug, provider, model, "
+                "display_name, base_url, api_key_encrypted, is_active, status, "
+                "last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'unknown', '', ?)",
+                (slug, "custom", model_id, label,
+                 base_url or default_url, encrypt_key("hunar"), now_iso()))
+        # Old adapter: only auto-register while v5 1.7B is not in place,
+        # so port 8001 never has two names for different models.
+        if not v5_17b_ready and get_custom_model(conn, "hunar-model") is None:
+            adapter = model_dir / "hunar-lora"
+            base_url = (os.environ.get("HUNAR_MODEL_URL") or "").strip()
+            if base_url or adapter.exists():
+                conn.execute(
+                    "INSERT OR IGNORE INTO custom_models (slug, provider, model, "
+                    "display_name, base_url, api_key_encrypted, is_active, status, "
+                    "last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'unknown', '', ?)",
+                    ("hunar-model", "custom", "hunar", "Hunar Model",
+                     base_url or "http://localhost:8001/v1",
+                     encrypt_key("hunar"), now_iso()))
         conn.commit()
     except Exception:
         pass
