@@ -14,10 +14,10 @@ import { useSettings } from '../theme';
 //  - reminder_time: at/after the chosen time, a browser notification
 //    (once a day, only if notification permission was granted)
 //  - perm_notif off disables all of the above; sound beeps on a new bar.
-// Each bar auto-dismisses after 8 seconds if the user does not cross it
+// Each bar auto-dismisses after 5 seconds if the user does not cross it
 // (hover/focus pauses the countdown so Start stays clickable). Auto-dismiss
 // counts as dismissed for the day, same as pressing the cross.
-const AUTO_DISMISS_MS=8000;
+const AUTO_DISMISS_MS=5000;
 const dayStr=()=>new Date().toISOString().slice(0,10);
 const dismissKey=(kind)=>'hunar-notif-dismissed-'+kind+'-'+dayStr();
 function NotificationBar({b,onDismiss}){
