@@ -19,8 +19,10 @@ export function ThemeProvider({children}){
 }
 export const useTheme=()=>useContext(ThemeCtx);
 // Generic persisted settings (user Settings page)
+export function getSettings(){ try{ return JSON.parse(localStorage.getItem('hunar-settings')||'{}') }catch{ return {} } }
 export function useSettings(){
-  const [s,setS]=useState(()=>{ try{ return JSON.parse(localStorage.getItem('hunar-settings')||'{}') }catch{ return {} } });
-  const update=(patch)=>{ const n={...s,...patch}; setS(n); localStorage.setItem('hunar-settings',JSON.stringify(n)) };
+  const [s,setS]=useState(getSettings);
+  useEffect(()=>{ const h=()=>setS(getSettings()); window.addEventListener('hunar-settings',h); window.addEventListener('storage',h); return ()=>{ window.removeEventListener('hunar-settings',h); window.removeEventListener('storage',h) } },[]);
+  const update=(patch)=>{ const n={...getSettings(),...patch}; setS(n); localStorage.setItem('hunar-settings',JSON.stringify(n)); window.dispatchEvent(new Event('hunar-settings')) };
   return [s,update];
 }

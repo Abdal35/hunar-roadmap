@@ -72,6 +72,9 @@ ROADMAP_PHRASES = (
     "roadmap bana do", "bana do roadmap", "roadmap bana", "bana do",
     "roadmap chahiye",
     "build the roadmap", "create the roadmap",
+    "change my roadmap", "change roadmap", "roadmap change", "switch my roadmap",
+    "update my roadmap", "roadmap badlo", "roadmap badal", "mera roadmap change",
+    "goal change", "change my goal", "switch my goal",
 )
 # Profile: (re)starts profile questioning. "build my profile" is a PROFILE
 # request, never a roadmap request.
@@ -105,6 +108,7 @@ class ChatIn(BaseModel):
     # Model chosen in the chat model-switcher (provider id). Optional:
     # absent means the Admin Panel's active provider.
     provider_id: str | None = None
+    save_history: bool = True
 
 
 def _split_list(text: str):
@@ -143,6 +147,9 @@ _GOAL_PATTERNS = [
     r"(?i)my goal is\s+(?:to become\s+(?:a\s+|an\s+)?)?(.+)",
     r"(?i)goal\s*[:\-]\s*(.+)",
     r"(?i)(?:roadmap|plan)\s+for\s+(?:a\s+|an\s+)?(.+)",
+    r"(?i)(?:main|mein|mujhe|mujy)\s+(.+?)\s+(?:banna|banana|bana)\s+(?:chahta|chahti|hai|chahiye)",
+    r"(?i)(?:i want to switch to|switch to|change (?:my )?(?:goal|roadmap) to)\s+(?:a\s+|an\s+)?(.+)",
+    r"(?i)(?:mera goal|my goal)\s+(?:ab\s+)?(.+?)\s+(?:hai|is)\b",
 ]
 
 
@@ -157,7 +164,7 @@ def _extract_goal(text):
             # Cut off trailing clauses (duration, purpose, politeness).
             g = re.split(r"(?i)\s+(?:in\s+\d+\s*(?:months?|weeks?)|to\s+|for\s+me|please|now)\b",
                          g)[0].strip()
-            g = g.strip(" .!").strip()
+            g = re.sub(r"(?i)\s+(roadmap|ka roadmap|ki roadmap|change karo|badal do|bana do)$","",g.strip(" .!")).strip()
             if 1 <= len(g) <= 40 and "roadmap" not in g.lower():
                 if g.islower() or g.isupper():
                     g = g.title()
@@ -396,7 +403,7 @@ def _canned_reply(profile, msg):
             "or say 'build my roadmap' when you're ready.")
 
 
-async def _chat_reply(conn, profile, msg, provider_id=None):
+async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
     """One short LLM reply for a general question (the fast path: a single
     short call, never a multi-step roadmap call). Returns None when no
     provider is available or the call fails — the caller falls back to a
@@ -408,20 +415,24 @@ async def _chat_reply(conn, profile, msg, provider_id=None):
         return None
     goal = (profile or {}).get("goal")
     system = (
-        "You are Hunar, a friendly career roadmap coach. Answer in plain, easy English. "
-        "Keep replies short (2-4 sentences). You help users build a complete profile "
-        "(goal, level, skills, time per day, duration, learning style, language, interests, experience) "
-        "and then build them a day-by-day roadmap with videos, links and assignments. "
-        "If the user asks about something else, answer helpfully and briefly. "
-        "Never start building a roadmap unless the user explicitly asks for one."
+        "You are Hunar, a friendly AI assistant and career roadmap coach. "
+        "Understand the user's actual message and the conversation so far, then answer THAT. "
+        "Answer any question they ask, on any topic, not only roadmaps. "
+        "Reply in the same language and script the user used: Roman Urdu gets Roman Urdu, English gets English. "
+        "Use plain easy words. Keep replies helpful and short unless detail is asked. "
+        "You also help build their profile and a day-by-day roadmap with videos, links and assignments. "
+        "Never start building a roadmap unless the user explicitly asks for one, and never repeat a saved/generic line."
     )
     if goal:
         system += f" The user's goal is {goal}."
     try:
         text, _, _, _ = await llm_chat(
             conn,
-            [{"role": "system", "content": system}, {"role": "user", "content": msg}],
-            timeout=30.0, provider_id=provider_id,
+            [{"role": "system", "content": system}]
+            + [{"role": "assistant" if h.get("role") == "agent" else "user",
+                "content": h["content"]} for h in (history or [])[-10:] if h.get("content")]
+            + [{"role": "user", "content": msg}],
+            timeout=60.0, provider_id=provider_id,
         )
         return (text or "").strip() or None
     except Exception:
@@ -510,7 +521,7 @@ def _roadmap_done_reply(status, roadmap, profile):
             "engaging_questions": _engaging_questions(profile)}
 
 
-async def _run_turn(conn, user_id, msg, user, provider_id=None):
+async def _run_turn(conn, user_id, msg, user, provider_id=None, history=None):
     """One state-machine turn. Returns the reply dict (same shape as the
     old POST /api/chat endpoint). Does not touch threads; the caller saves
     the turn to a thread."""
@@ -559,6 +570,31 @@ async def _run_turn(conn, user_id, msg, user, provider_id=None):
                 "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
                 "engaging_questions": []}
 
+    # ---- goal / roadmap change ------------------------------------------
+    # "Mera roadmap change karo, main Data Analyst banna chahta hun" /
+    # "I want to become a Data Analyst, change my roadmap": update the
+    # goal and build the NEW roadmap instead of keeping the old one.
+    new_goal = _extract_goal(msg)
+    wants_change = any(w in low for w in ("change", "switch", "badlo", "badal",
+                                           "banna chahta", "banna chahti", "new goal"))
+    if new_goal and wants_change and new_goal.lower() != (profile.get("goal") or "").lower():
+        upsert_profile(conn, user_id, {"goal": new_goal})
+        profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
+        if profile_is_complete(profile):
+            status, roadmap = await generate_roadmap_for_user(
+                conn, user_id, new_goal, duration=extract_duration(msg),
+                provider_id=provider_id)
+            _set_state(conn, user_id, "done", FIELD_ORDER)
+            out = _roadmap_done_reply(status, roadmap, profile)
+            out["reply"] = f"Done — your goal is now {new_goal} and your new roadmap is ready. See it on the Roadmap page."
+            return out
+        nxt = _next_question(asked)
+        _set_state(conn, user_id, "profile_q", asked)
+        q = QUESTION_MAP[nxt] if nxt else QUESTION_MAP["level"]
+        return {"reply": f"Done — your goal is now {new_goal}. {q}",
+                "stage": "profile_q", "roadmap_ready": False,
+                "roadmap_slug": None, "engaging_questions": []}
+
     # ---- roadmap request (explicit phrases only) ------------------------
     if _wants_roadmap(low):
         if not profile_is_complete(profile):
@@ -569,6 +605,8 @@ async def _run_turn(conn, user_id, msg, user, provider_id=None):
                     "stage": "profile_q", "roadmap_ready": False, "roadmap_slug": None,
                     "engaging_questions": []}
         goal = _extract_goal(msg) or profile.get("goal")
+        if goal and goal.lower() != (profile.get("goal") or "").lower():
+            upsert_profile(conn, user_id, {"goal": goal})
         # Timeframe stated in this very message wins ("3 months ka
         # roadmap bana do", "make my roadmap in six weeks").
         status, roadmap = await generate_roadmap_for_user(
@@ -598,7 +636,7 @@ async def _run_turn(conn, user_id, msg, user, provider_id=None):
         # A general question as the first message gets an answer, then the
         # profile flow starts (the goal question is asked right after).
         if _looks_like_question(msg):
-            ans = await _chat_reply(conn, profile, msg, provider_id)
+            ans = await _chat_reply(conn, profile, msg, provider_id, history)
             reply = (ans or _canned_reply(profile, msg))
             _set_state(conn, user_id, "profile_q", [])
             return {"reply": f"{reply} Now, {QUESTION_MAP['goal']}",
@@ -630,7 +668,7 @@ async def _run_turn(conn, user_id, msg, user, provider_id=None):
             return {"reply": f"Hi! {QUESTION_MAP[nxt]}", "stage": "profile_q",
                     "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
         if _looks_like_question(msg):
-            ans = await _chat_reply(conn, profile, msg, provider_id)
+            ans = await _chat_reply(conn, profile, msg, provider_id, history)
             reply = (ans or _canned_reply(profile, msg)) + f" {QUESTION_MAP[nxt]}"
             return {"reply": reply, "stage": "profile_q",
                     "roadmap_ready": False, "roadmap_slug": None, "engaging_questions": []}
@@ -662,7 +700,7 @@ async def _run_turn(conn, user_id, msg, user, provider_id=None):
                 "roadmap_slug": None, "engaging_questions": []}
 
     # ---- general question: one short LLM reply (fast), never a roadmap --
-    ans = await _chat_reply(conn, profile, msg, provider_id)
+    ans = await _chat_reply(conn, profile, msg, provider_id, history)
     reply = ans or _canned_reply(profile, msg)
     return {"reply": reply, "stage": stage, "roadmap_ready": False,
             "roadmap_slug": None, "engaging_questions": []}
@@ -695,17 +733,24 @@ def _maybe_set_title(conn, user_id, thread_id, text):
     return title
 
 
-async def _post_to_thread(conn, user_id, thread_id, msg, user, provider_id=None):
+async def _post_to_thread(conn, user_id, thread_id, msg, user, provider_id=None, save_history=True):
     """Save the user message (so it is never lost), run one turn, then save
     the agent reply with the meta the frontend needs to re-render banners
     when the thread is restored. Returns the reply dict."""
-    add_message(conn, thread_id, "user", msg)
-    _maybe_set_title(conn, user_id, thread_id, msg)
-    reply = await _run_turn(conn, user_id, msg, user, provider_id)
-    meta = {"stage": reply.get("stage"),
+    history = get_thread_messages(conn, thread_id)
+    if save_history:
+        add_message(conn, thread_id, "user", msg)
+        _maybe_set_title(conn, user_id, thread_id, msg)
+    reply = await _run_turn(conn, user_id, msg, user, provider_id, history)
+    models = list_chat_models(conn)
+    chosen = next((m for m in models if m["id"] == (provider_id or "")),
+                  next((m for m in models if m["is_active"]), None))
+    reply["model_label"] = chosen["label"] if chosen else "Hunar built-in"
+    meta = {"stage": reply.get("stage"), "model_label": reply["model_label"],
             "roadmap_ready": bool(reply.get("roadmap_ready")),
             "roadmap_slug": reply.get("roadmap_slug")}
-    add_message(conn, thread_id, "agent", reply.get("reply", ""), meta)
+    if save_history:
+        add_message(conn, thread_id, "agent", reply.get("reply", ""), meta)
     return reply
 
 
@@ -743,7 +788,7 @@ async def chat(body: ChatIn, user: dict = Depends(get_current_user)):
     conn = connect()
     try:
         thread = _ensure_thread(conn, user_id)
-        reply = await _post_to_thread(conn, user_id, thread["id"], msg, user, _valid_provider_id(conn, body.provider_id))
+        reply = await _post_to_thread(conn, user_id, thread["id"], msg, user, _valid_provider_id(conn, body.provider_id), body.save_history)
         return {**reply, "thread_id": thread["id"]}
     finally:
         conn.close()
@@ -792,7 +837,7 @@ async def send_chat_thread_message(thread_id: int, body: ChatIn,
         thread = get_thread(conn, user_id, thread_id)
         if thread is None:
             raise HTTPException(status_code=404, detail="Thread not found")
-        reply = await _post_to_thread(conn, user_id, thread_id, msg, user, _valid_provider_id(conn, body.provider_id))
+        reply = await _post_to_thread(conn, user_id, thread_id, msg, user, _valid_provider_id(conn, body.provider_id), body.save_history)
         return {**reply, "thread_id": thread_id}
     finally:
         conn.close()

@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api, { getToken, getUser } from '../api';
 import I from '../components/icons';
+import { useSettings } from '../theme';
 
 const ROTATING=['Building your day-by-day plan…','Picking the best videos for you…','Lining up your first week…','Checking the links still work…','Almost there — your roadmap is taking shape…'];
 // Same explicit phrases as the backend router: only these start a roadmap.
 // Anything else gets a plain "typing" indicator while it waits.
-const ROADMAP_REQ=/(build|create|make|generate)\s+(my\s+|a\s+|the\s+)?roadmap|roadmap\s+banao|banao\s+roadmap|new roadmap|another roadmap/i;
+const ROADMAP_REQ=/(build|create|make|generate|change|switch|update)\s+(my\s+|a\s+|the\s+)?roadmap|roadmap\s+(banao|bana|change|badlo|badal)|banao\s+roadmap|new roadmap|another roadmap|banna chahta|banna chahti|ban.na hai|mera goal change/i;
 const isRoadmapRequest=(t)=>ROADMAP_REQ.test(t||'');
 const SUGGESTIONS=[{label:'Web Developer',prompt:'Become a Web Developer',icon:'code'},{label:'Python in 3 months',prompt:'Learn Python in 3 months',icon:'library'},{label:'Data Analyst',prompt:'Data Analyst roadmap',icon:'reports'},{label:'UI/UX Designer',prompt:'UI/UX Designer roadmap',icon:'palette'}];
 const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -30,7 +31,7 @@ function ModelIcon({m}){
 export default function Home(){
   // A guest has no token: the Home page is public for them (welcome only,
   // no personal data), and any use of a feature shows the login prompt.
-  const isGuest=!getToken();
+  const isGuest=!getToken(); const [settings]=useSettings(); const showSuggestions=settings.suggest!==false;
   const user=getUser(); const name=user ? (user.name||'there').split(' ')[0] : '';
   const [msgs,setMsgs]=useState([]); const [input,setInput]=useState('');
   const [generating,setGenerating]=useState(false); const [buildingRoadmap,setBuildingRoadmap]=useState(false); const [rot,setRot]=useState(0);
@@ -110,13 +111,14 @@ export default function Home(){
     setInput(''); setError(''); setRoadmapReady(null); setShowProfileCard(false);
     const wasComplete=profileComplete;
     const next=[...msgs,{role:'user',text:msg}]; setMsgs(next);
-    setGenerating(true); setBuildingRoadmap(isRoadmapRequest(msg));
+    setGenerating(true); setBuildingRoadmap(isRoadmapRequest(msg)); const startedAt=Date.now();
     try{
       let tid=threadId;
       if(!tid){ const t=await api.createChatThread(); tid=t.id; setThreadId(tid); try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(tid)); }catch(e){} }
-      const d=await api.sendChatThreadMessage(tid,msg,providerId);
+      const d=await api.sendChatThreadMessage(tid,msg,providerId,settings.save_history!==false);
+      const wait=900-(Date.now()-startedAt); if(wait>0) await new Promise(r=>setTimeout(r,wait));
       const reply=d.reply||'Got it — let me build that for you.';
-      setMsgs([...next,{role:'agent',text:reply,meta:{stage:d.stage,roadmap_ready:!!d.roadmap_ready,roadmap_slug:d.roadmap_slug||null}}]);
+      setMsgs([...next,{role:'agent',text:reply,meta:{stage:d.stage,roadmap_ready:!!d.roadmap_ready,roadmap_slug:d.roadmap_slug||null,model_label:d.model_label||null}}]);
       if(d.engaging_questions?.length) setEngaging(d.engaging_questions);
       if(d.roadmap_ready){ setRoadmapReady(d.roadmap_slug||'web-developer'); }
       // The profile card shows ONLY on the turn that completes the profile
@@ -147,7 +149,7 @@ export default function Home(){
   };
   // Voice input: browser speech-to-text (Urdu/English). Real transcription
   // into the input box; honest message when the browser cannot do it.
-  const toggleMic=()=>{
+  const toggleMic=()=>{ if(settings.perm_mic===false){ setError('Microphone is off in Settings \u2192 Permissions. Turn it on to use voice input.'); return; }
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){ setError('Voice input is not supported in this browser. Please type your message.'); return; }
     if(listeningRef.current){ const r=recogRef.current; setMic(false); try{ r?.stop(); }catch(e){ try{ r?.abort(); }catch(err){} } return; }
@@ -192,7 +194,7 @@ export default function Home(){
   useEffect(()=>{ const h=()=>openHistory(); window.addEventListener('hunar:history',h); return ()=>window.removeEventListener('hunar:history',h) },[]);
   useEffect(()=>{ const fire=()=>window.dispatchEvent(new CustomEvent('hunar:chatting',{detail:{chatting}})); fire(); const id=setTimeout(fire,50); return ()=>clearTimeout(id) },[chatting]);
 
-  return <div className={"relative w-full max-w-[940px] mx-auto px-4 md:px-6 flex flex-col min-h-full "+(!chatting?'justify-center':'')}>
+  return <div className={"relative w-full max-w-[1200px] mx-auto px-4 md:px-6 flex flex-col min-h-full "+(!chatting?'justify-center':'')}>
     {!chatting ? <>
       <div className="text-center pb-1">
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-3.5"/>
@@ -203,9 +205,9 @@ export default function Home(){
         {isGuest && <p className="text-sm mt-2.5"><button onClick={()=>nav('/login')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">Log in</button><span className="text-[#5B6472] dark:text-slate-400"> or </span><button onClick={()=>nav('/register')} className="font-bold text-[#7C3AED] dark:text-[#8B5CF6]">sign up — it's free</button><span className="text-[#5B6472] dark:text-slate-400"> to start chatting.</span></p>}
       </div>
       {/* Suggested prompts — only before the first chat message */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 w-full pt-6 pb-4">
+      {showSuggestions && <div className="grid grid-cols-2 md:grid-cols-4 gap-2 w-full pt-6 pb-4">
         {SUGGESTIONS.map(sg=><button key={sg.label} onClick={()=>send(sg.prompt)} className="flex items-center justify-center gap-1.5 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-full px-2 py-3 text-[11.5px] md:text-[12.5px] font-semibold text-[#1E1B4B] dark:text-slate-100 shadow-sm hover:border-[#7C3AED] hover:shadow transition whitespace-nowrap overflow-hidden"><span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I[sg.icon]({width:16,height:16})}</span><span className="truncate">{sg.label}</span></button>)}
-      </div>
+      </div>}
     </> : <>
       {/* Chatting state */}
       {/* Sticky heading: stays fixed at the top while the messages scroll
@@ -222,7 +224,7 @@ export default function Home(){
       </div>
       <div className="flex-1 py-4 space-y-3 overflow-y-auto">
         {msgs.map((m,i)=><div key={i} className={"flex "+(m.role==='user'?'justify-end':'justify-start')}>
-          <div className={"max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-relaxed "+(m.role==='user'?'bg-[#7C3AED] text-white rounded-br-md':'bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-bl-md shadow-sm')}>{m.text}</div></div>)}
+          <div className={"max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-relaxed "+(m.role==='user'?'bg-[#7C3AED] text-white rounded-br-md':'bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-bl-md shadow-sm')}>{m.text}{m.role==='agent' && m.meta?.model_label && <span className="block mt-1.5 text-[11px] font-semibold text-[#7C3AED] dark:text-[#8B5CF6]">{m.meta.model_label}</span>}</div></div>)}
         {showProfileCard && <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-4 shadow-sm">
           <p className="text-sm font-bold">Your profile is ready</p>
           <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1">Goal: {goalLine}</p>
@@ -234,7 +236,7 @@ export default function Home(){
           {buildingRoadmap ? <>
             <p className="text-[15px]"><span className="inline-block animate-pulse text-[#7C3AED]">●</span> {ROTATING[rot]}</p>
             {engaging.length>0 && <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1.5">{engaging[rot % engaging.length]}</p>}
-          </> : <p className="text-[15px]"><span className="inline-block animate-pulse text-[#7C3AED]">●</span> Hunar is typing…</p>}
+          </> : <p className="text-[15px]">Hunar is typing<span className="inline-flex gap-1 ml-1.5 align-middle">{[0,1,2].map(i=><span key={i} className="w-1.5 h-1.5 rounded-full bg-[#7C3AED] animate-bounce" style={{animationDelay:(i*0.18)+'s'}}/>)}</span></p>}
         </div></div>}
         {roadmapReady && <div className="bg-[#EDE9FE] dark:bg-[#2E1065] border border-[#C4B5FD] dark:border-[#5B21B6] rounded-2xl p-4">
           <p className="font-bold text-[15px]">Your roadmap has been generated — see it on the Roadmap page.</p>
@@ -250,7 +252,7 @@ export default function Home(){
           <button type="button" onClick={()=>{setPlusOpen(!plusOpen); setModelOpen(false);}} title="Upload" aria-label="Upload" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#5B6472] dark:text-slate-200 flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.plus({width:21,height:21})}</button>
           {plusOpen && <div className="absolute bottom-[52px] left-0 w-[min(280px,78vw)] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">
             <span className="absolute -bottom-[7px] left-[18px] w-3.5 h-3.5 bg-white dark:bg-[#151522] border-r border-b border-[#DDD6FE] dark:border-[#262640] rotate-45"/>
-            <button type="button" onClick={()=>{setPlusOpen(false); picRef.current?.click();}} className="w-full flex items-center gap-3 text-left px-3 py-2 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">
+            <button type="button" onClick={()=>{setPlusOpen(false); if(settings.perm_cam===false){ setError('Camera / picture upload is off in Settings \u2192 Permissions.'); return; } picRef.current?.click();}} className="w-full flex items-center gap-3 text-left px-3 py-2 rounded-xl hover:bg-[#EDE9FE] dark:hover:bg-white/10">
               <span className="w-8 h-8 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center shrink-0">{I.image({width:17,height:17})}</span>
               <span className="text-[14px] font-bold">Upload picture</span>
             </button>

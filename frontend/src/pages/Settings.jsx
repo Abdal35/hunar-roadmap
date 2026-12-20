@@ -45,7 +45,7 @@ export default function Settings(){
   const notifKeys=['daily_report','assign_rem','suggest','streak_rem','weekly','sound'];
   const notifOn=notifKeys.filter(k=>t(k,k!=='sound')).length;
   const permKeys=['perm_notif','perm_cam','perm_mic'];
-  const permOn=permKeys.filter(k=>t(k,k==='perm_notif')).length;
+  const permOn=permKeys.filter(k=>t(k,true)).length;
   const planName=(user?.plan||'free')==='free'?'Free plan':'Pro plan';
   // Real download: the user's own account/profile/settings as a JSON file.
   const downloadData=()=>{
@@ -55,7 +55,7 @@ export default function Settings(){
   };
   // Real browser permission request for notifications.
   const requestNotif=async()=>{ try{ if('Notification' in window){ const r=await Notification.requestPermission(); update({perm_notif:r==='granted'}); } }catch(e){} };
-  return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
+  return <div className="w-full max-w-[1440px] mx-auto px-4 md:px-6 py-5 md:py-6">
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2 mb-4 md:mb-6">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
       <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Settings</h1>
@@ -135,10 +135,10 @@ export default function Settings(){
         </Card>
         <Card title="PERMISSIONS" icon={I.check({width:18,height:18})} summary={permOn+" of "+permKeys.length+" permissions allowed"} actionLabel="Allow notifications" onAction={requestNotif}>
           <Row title="Notifications" sub="Allow reminders and reports" value={t('perm_notif')} onToggle={v=>update({perm_notif:v})}/>
-          <Row title="Camera" sub="For your profile photo" value={t('perm_cam',false)} onToggle={v=>update({perm_cam:v})}/>
-          <Row title="Microphone" sub="For voice chat" value={t('perm_mic',false)} onToggle={v=>update({perm_mic:v})}/>
+          <Row title="Camera" sub="For your profile photo" value={t('perm_cam')} onToggle={v=>update({perm_cam:v})}/>
+          <Row title="Microphone" sub="For voice chat" value={t('perm_mic')} onToggle={v=>update({perm_mic:v})}/>
           <div className="grid grid-cols-2 gap-3 mt-4">
-            <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">ALLOWED</p><p className="text-sm font-extrabold mt-1">{permOn+' of '+permKeys.length}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Permissions you have allowed</p></div><div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">VOICE CHAT</p><p className="text-sm font-extrabold mt-1">{t('perm_mic',false)?'On':'Off'}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Microphone for speaking to Hunar</p></div>
+            <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">ALLOWED</p><p className="text-sm font-extrabold mt-1">{permOn+' of '+permKeys.length}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Permissions you have allowed</p></div><div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">VOICE CHAT</p><p className="text-sm font-extrabold mt-1">{t('perm_mic')?'On':'Off'}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Microphone for speaking to Hunar</p></div>
           </div>
           <p className="text-[13px] font-medium text-[#5B6472] dark:text-slate-300 mt-4">✓ You can turn any permission off here anytime</p>
         </Card>
@@ -154,7 +154,7 @@ export default function Settings(){
         </Card>
         <div className="flex gap-3 md:col-span-2">
           <button onClick={()=>{ clearAuth(); nav('/login') }} className="flex-1 bg-[#DDD6FE] dark:bg-[#6D28D9]/50 border border-[#A78BFA] dark:border-[#8B5CF6]/60 text-[#4C1D95] dark:text-violet-100 hover:bg-[#CFC4FE] dark:hover:bg-[#6D28D9]/70 shadow-sm shadow-violet-300/50 font-bold py-3 rounded-full text-sm transition">Log out</button>
-          <button onClick={()=>{ if(confirmDel){ clearAuth(); nav('/login') } else { setConfirmDel(true); setTimeout(()=>setConfirmDel(false),4000) } }} className="flex-1 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 text-red-600 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/30 font-bold py-3 rounded-full text-sm transition">{confirmDel?'Tap again to confirm delete':'Delete account'}</button>
+          <button onClick={async()=>{ if(confirmDel){ try{ await api.deleteMyAccount(); }catch(e){} clearAuth(); nav('/login') } else { setConfirmDel(true); setTimeout(()=>setConfirmDel(false),4000) } }} className="flex-1 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 text-red-600 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/30 font-bold py-3 rounded-full text-sm transition">{confirmDel?'Tap again to confirm delete':'Delete account'}</button>
         </div>
     </div>
   </div>

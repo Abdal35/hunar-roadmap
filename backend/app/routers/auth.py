@@ -187,6 +187,31 @@ def me(user: dict = Depends(get_current_user)):
     return user_public(user)
 
 
+@router.delete("/me")
+def delete_me(user: dict = Depends(get_current_user)):
+    """Delete my own account and all my data (Settings -> Delete account)."""
+    conn = connect()
+    try:
+        if user.get("is_admin"):
+            admins = conn.execute(
+                "SELECT COUNT(*) FROM users WHERE is_admin = 1").fetchone()[0]
+            if admins <= 1:
+                raise HTTPException(status_code=400,
+                                    detail="Cannot delete the last admin account")
+        uid = user["id"]
+        conn.execute(
+            "DELETE FROM chat_messages WHERE thread_id IN "
+            "(SELECT id FROM chat_threads WHERE user_id = ?)", (uid,))
+        for table in ("chat_threads", "chat_state", "profiles", "user_roadmaps",
+                      "tasks", "submissions", "progress", "activity"):
+            conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (uid,))
+        conn.execute("DELETE FROM users WHERE id = ?", (uid,))
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
 # ---- forgot password (email verification code) + Google sign-in --------
 import hashlib
 import secrets as _secrets

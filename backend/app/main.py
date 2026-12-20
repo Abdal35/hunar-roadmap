@@ -47,6 +47,12 @@ def startup():
     init_db()
     seed_library()
     seed_admin()
+    try:
+        from .db import connect
+        from .providers import ensure_local_hunar_model
+        _c = connect(); ensure_local_hunar_model(_c); _c.close()
+    except Exception:
+        pass
 
 
 @app.get("/api/health")

@@ -90,7 +90,7 @@ export default function Roadmap(){
     </div>);
 
   return <>
-    {mobileDetail && <div className="md:hidden w-full max-w-[1100px] mx-auto px-4 py-4">
+    {mobileDetail && <div className="md:hidden w-full max-w-[1440px] mx-auto px-4 py-4">
       <button onClick={backToRoadmap} className="flex items-center gap-2 bg-[#7C3AED] text-white text-sm font-bold pl-3 pr-5 py-2.5 rounded-full shadow-sm active:scale-[.98] transition"><span className="text-base leading-none">←</span> Back to roadmap</button>
       <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-5">DAY {mobileDetail.d.day}{mobileDetail.week?' · WEEK '+mobileDetail.week.week:''}{mobileDetail.d.day===currentDay?' · TODAY':''}</p>
       <h1 className="text-[26px] font-extrabold leading-tight mt-1">{mobileDetail.d.title}</h1>
@@ -100,7 +100,7 @@ export default function Roadmap(){
         <DayDetail d={mobileDetail.d} flat/>
       </div>
     </div>}
-    <div className={"w-full max-w-[1100px] mx-auto px-4 md:px-6 py-4 md:py-6 "+(mobileDetail?'hidden md:block':'')}>
+    <div className={"w-full max-w-[1440px] mx-auto px-4 md:px-6 py-4 md:py-6 "+(mobileDetail?'hidden md:block':'')}>
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
       <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Your Roadmap</h1>

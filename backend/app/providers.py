@@ -263,11 +263,38 @@ def resolve_active_provider(conn) -> dict:
     return resolve_provider(conn, get_active_provider_id(conn))
 
 
+def ensure_local_hunar_model(conn) -> None:
+    """Register our own trained model (model/hunar-lora, served locally on
+    port 8001) so 'Hunar Model' shows in Admin Providers and the chat
+    model switcher on a fresh/local install too — not only in Codespace.
+    Never overwrites an existing row or changes the active provider."""
+    try:
+        if get_custom_model(conn, "hunar-model") is not None:
+            return
+        from pathlib import Path
+        adapter = Path(__file__).resolve().parent.parent.parent / "model" / "hunar-lora"
+        base_url = (os.environ.get("HUNAR_MODEL_URL") or "").strip()
+        if not base_url and not adapter.exists():
+            return
+        from .db import now_iso
+        conn.execute(
+            "INSERT OR IGNORE INTO custom_models (slug, provider, model, "
+            "display_name, base_url, api_key_encrypted, is_active, status, "
+            "last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'unknown', '', ?)",
+            ("hunar-model", "custom", "hunar", "Hunar Model",
+             base_url or "http://localhost:8001/v1",
+             encrypt_key("hunar"), now_iso()))
+        conn.commit()
+    except Exception:
+        pass
+
+
 def list_chat_models(conn) -> list:
     """Models the chat model-switcher may show: ONLY admin-added or
     admin-configured ones (built-in providers with a key set, custom
     models added in the Admin Panel). Never keys. is_active marks the
     provider currently active in the Admin Panel."""
+    ensure_local_hunar_model(conn)
     active = get_active_provider_id(conn)
     out = []
     for slug in PROVIDERS:
