@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { getToken } from '../api';
 import I from './icons';
@@ -14,8 +14,35 @@ import { useSettings } from '../theme';
 //  - reminder_time: at/after the chosen time, a browser notification
 //    (once a day, only if notification permission was granted)
 //  - perm_notif off disables all of the above; sound beeps on a new bar.
+// Each bar auto-dismisses after 8 seconds if the user does not cross it
+// (hover/focus pauses the countdown so Start stays clickable). Auto-dismiss
+// counts as dismissed for the day, same as pressing the cross.
+const AUTO_DISMISS_MS=8000;
 const dayStr=()=>new Date().toISOString().slice(0,10);
 const dismissKey=(kind)=>'hunar-notif-dismissed-'+kind+'-'+dayStr();
+function NotificationBar({b,onDismiss}){
+  const [paused,setPaused]=useState(false);
+  const remaining=useRef(AUTO_DISMISS_MS);
+  const startedAt=useRef(null);
+  useEffect(()=>{
+    if(paused) return;
+    startedAt.current=Date.now();
+    const id=setTimeout(()=>onDismiss(b.kind),remaining.current);
+    return ()=>{ clearTimeout(id); remaining.current=Math.max(0,remaining.current-(Date.now()-startedAt.current)); };
+  },[paused,b.kind]);
+  return <div onMouseEnter={()=>setPaused(true)} onMouseLeave={()=>setPaused(false)}
+    onFocus={()=>setPaused(true)} onBlur={()=>setPaused(false)}
+    className="relative bg-[#E0D9F7]/95 dark:bg-[#1B1B2E]/95 backdrop-blur border-b border-[#C4B5FD] dark:border-[#262640] shadow-sm">
+    <div className="max-w-[940px] mx-auto px-4 md:px-6 min-h-10 py-1.5 flex items-center gap-2.5">
+      <span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I.bell({width:16,height:16})}</span>
+      <p className="flex-1 min-w-0 text-[13px] text-[#1E1B4B] dark:text-slate-100"><span className="font-bold">{b.label}</span> {b.text}</p>
+      <Link to={b.to} onClick={()=>onDismiss(b.kind)} className="shrink-0 bg-[#7C3AED] text-white text-xs font-bold px-3 py-1.5 rounded-full">{b.cta}</Link>
+      <button onClick={()=>onDismiss(b.kind)} aria-label="Dismiss" className="shrink-0 w-7 h-7 rounded-full hover:bg-white/60 dark:hover:bg-white/10 text-[#5B6472] dark:text-slate-300 flex items-center justify-center">{I.x({width:15,height:15})}</button>
+    </div>
+    <div aria-hidden="true" className="absolute bottom-0 left-0 h-[2px] bg-[#7C3AED]/60 dark:bg-[#8B5CF6]/70"
+      style={{animation:`hunar-notif-shrink ${AUTO_DISMISS_MS}ms linear forwards`,animationPlayState:paused?'paused':'running'}}/>
+  </div>
+}
 export default function ReminderPopup(){
   const [settings]=useSettings();
   const on=(k,d=true)=>settings[k]===undefined?d:!!settings[k];
@@ -66,13 +93,7 @@ export default function ReminderPopup(){
   if(!getToken() || bars.length===0) return null;
   const dismiss=(kind)=>{ setDismissed(d=>({...d,[kind]:true})); try{ localStorage.setItem(dismissKey(kind),'1') }catch(e){} };
   return <div className="relative z-30 shrink-0">
-    {bars.map(b=><div key={b.kind} className="bg-[#E0D9F7]/95 dark:bg-[#1B1B2E]/95 backdrop-blur border-b border-[#C4B5FD] dark:border-[#262640] shadow-sm">
-      <div className="max-w-[940px] mx-auto px-4 md:px-6 min-h-10 py-1.5 flex items-center gap-2.5">
-        <span className="text-[#7C3AED] dark:text-[#8B5CF6] shrink-0">{I.bell({width:16,height:16})}</span>
-        <p className="flex-1 min-w-0 text-[13px] text-[#1E1B4B] dark:text-slate-100"><span className="font-bold">{b.label}</span> {b.text}</p>
-        <Link to={b.to} onClick={()=>dismiss(b.kind)} className="shrink-0 bg-[#7C3AED] text-white text-xs font-bold px-3 py-1.5 rounded-full">{b.cta}</Link>
-        <button onClick={()=>dismiss(b.kind)} aria-label="Dismiss" className="shrink-0 w-7 h-7 rounded-full hover:bg-white/60 dark:hover:bg-white/10 text-[#5B6472] dark:text-slate-300 flex items-center justify-center">{I.x({width:15,height:15})}</button>
-      </div>
-    </div>)}
+    <style>{`@keyframes hunar-notif-shrink{from{width:100%}to{width:0%}}`}</style>
+    {bars.map(b=><NotificationBar key={b.kind} b={b} onDismiss={dismiss}/>)}
   </div>
 }
