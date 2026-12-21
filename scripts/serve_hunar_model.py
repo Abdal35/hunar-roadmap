@@ -101,8 +101,11 @@ if not assemble_adapter(ADAPTER):
 device = "cuda" if torch.cuda.is_available() else "cpu"
 print(f"Loading {BASE} + {ADAPTER} on {device} ...", flush=True)
 tok = AutoTokenizer.from_pretrained(str(ADAPTER))
+# bf16 on CPU too: fp32 needs ~6.8 GB RAM for the 1.7B weights alone and
+# gets OOM-killed / swaps on small machines (verified 2026-12-21); bf16
+# halves that and generated at ~3.5-4 tok/s on a 2-thread CPU test.
 base = AutoModelForCausalLM.from_pretrained(
-    BASE, torch_dtype=torch.float16 if device == "cuda" else torch.float32)
+    BASE, torch_dtype=torch.float16 if device == "cuda" else torch.bfloat16)
 model = PeftModel.from_pretrained(base, str(ADAPTER)).to(device)
 model.eval()
 print(f"Hunar Model ready at http://localhost:{PORT}/v1  (model: {MODEL_ID})",
@@ -130,7 +133,12 @@ async def chat(req: Request):
         msgs, add_generation_prompt=True, enable_thinking=False,
         return_tensors="pt", return_dict=True).to(device)
     with torch.no_grad():
-        y = model.generate(**ids, max_new_tokens=max_tokens, do_sample=False)
+        # repetition_penalty stops greedy decoding falling into a repeat
+        # loop on free-text (esp. Roman Urdu) replies — verified
+        # 2026-12-21: same prompt looped without it, stopped cleanly
+        # with it, roadmap JSON structure unchanged.
+        y = model.generate(**ids, max_new_tokens=max_tokens, do_sample=False,
+                           repetition_penalty=1.1)
     text = tok.decode(y[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
     return JSONResponse({
         "id": "chatcmpl-hunar", "object": "chat.completion", "model": MODEL_ID,
