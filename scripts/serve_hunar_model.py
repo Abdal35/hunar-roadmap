@@ -5,8 +5,7 @@ Run from the repo root, one terminal per model:
     python scripts/serve_hunar_model.py --variant 1.7b   # port 8001
     python scripts/serve_hunar_model.py --variant 4b     # port 8002 (2nd terminal)
 
-Without --variant it serves the v5 1.7B adapter when present, otherwise
-the old adapter, on port 8001 — same behaviour as before. The website
+Without --variant it serves the v5 1.7B adapter on port 8001. The website
 auto-registers each model (Admin -> Providers + chat model switcher) once
 its adapter folder exists under model/. Base models download once
 (Qwen3-1.7B ~3.4 GB, Qwen3-4B ~8 GB). CPU works but is slow; a GPU is
@@ -37,8 +36,6 @@ VARIANTS = {
                  port=8001, model_id="Qwen 3-1.7B"),
     "4b": dict(base="Qwen/Qwen3-4B", adapter="hunar-lora-4b-v5",
                port=8002, model_id="Qwen 3-4B"),
-    "old": dict(base="Qwen/Qwen3-1.7B", adapter="hunar-lora",
-                port=8001, model_id="hunar"),
 }
 
 ap = argparse.ArgumentParser()
@@ -80,12 +77,7 @@ def assemble_adapter(adapter_dir: Path) -> bool:
     return True
 
 
-variant = args.variant
-if variant is None:
-    v5_dir = ROOT / "model" / VARIANTS["1.7b"]["adapter"]
-    v5 = (v5_dir / "adapter_model.safetensors").exists() or \
-        bool(list(v5_dir.glob("adapter_model.safetensors.part*")))
-    variant = "1.7b" if v5 else "old"
+variant = args.variant or "1.7b"
 cfg = VARIANTS[variant]
 ADAPTER = Path(args.adapter) if args.adapter else ROOT / "model" / cfg["adapter"]
 BASE = args.base or os.environ.get("HUNAR_BASE_MODEL") or cfg["base"]
