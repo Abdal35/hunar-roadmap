@@ -95,10 +95,15 @@ print(f"Loading {BASE} + {ADAPTER} on {device} ...", flush=True)
 tok = AutoTokenizer.from_pretrained(str(ADAPTER))
 # bf16 on CPU too: fp32 needs ~6.8 GB RAM for the 1.7B weights alone and
 # gets OOM-killed / swaps on small machines (verified 2026-12-21); bf16
-# halves that and generated at ~3.5-4 tok/s on a 2-thread CPU test.
+# halves that.
 base = AutoModelForCausalLM.from_pretrained(
     BASE, torch_dtype=torch.float16 if device == "cuda" else torch.bfloat16)
 model = PeftModel.from_pretrained(base, str(ADAPTER)).to(device)
+# Merge the LoRA adapter into the base weights before serving. Serving the
+# unmerged PeftModel on CPU was measured ~15x slower (adapter dtype
+# upcasting on every token: 16 tokens took >170s unmerged vs 4.0s merged,
+# verified 2026-12-21/22); merged output is the same model.
+model = model.merge_and_unload()
 model.eval()
 print(f"Hunar Model ready at http://localhost:{PORT}/v1  (model: {MODEL_ID})",
       flush=True)
