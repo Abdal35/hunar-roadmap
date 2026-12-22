@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: hunar-roadmap
+    runtime: python
+    plan: free
+    buildCommand: cd frontend && npm install && npm run build && cd ../backend && pip install -r requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.4"
+      - key: ADMIN_USERNAME
+        value: Admin
+      - key: ADMIN_EMAIL
+        value: admin@hunar.app
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
