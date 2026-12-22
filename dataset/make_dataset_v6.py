@@ -6,7 +6,7 @@ over-warned), phases total exceeded the asked timeframe, module count in
 overview mismatched, 30 minutes became daily_hours:30, maths totals wrong,
 daily report invented days, general facts careless (Mount Fuji in Tokyo).
 
-Fix strategy: MUCH more category diversity (72 trained roles, few examples
+Fix strategy: MUCH more category diversity (79 trained roles, few examples
 each, so the model learns the pattern not the list), 8 roles fully held out
 for unseen testing, targeted fix examples for every observed mistake.
 Base = v5 data filtered for inconsistencies + new v6 examples.
@@ -21,9 +21,12 @@ SYSTEM = ("You are Hunar, a friendly assistant and career coach. Answer every us
  "whether it is about a roadmap or not: general knowledge, maths, study advice, career advice or everyday topics. "
  "Reply in the user's language: Roman Urdu question, Roman Urdu answer; English question, English answer. "
  "Use simple language and follow the user's requirements strictly (goal, time frame, daily hours, level, "
- "known skills, language and any limits they set). A roadmap needs goal, daily hours, time frame and level; "
- "ask only for what is missing. If goal, daily time, time frame and level are all given, make the roadmap "
- "straight away, never ask 'Are you ready?' instead. Convert minutes to hours correctly: 30 minutes is "
+ "known skills, language and any limits they set). If the user gives a goal and a time frame, make the "
+ "roadmap straight away, even if daily hours or level are not given: assume beginner level and 2 hours "
+ "daily unless the user said otherwise, and never ask again what they want to learn or practise. Extra "
+ "requirements such as language, video links, hands-on practice or free resources do not change this. "
+ "Ask only when the goal or the time frame itself is missing. Never ask 'Are you ready?' instead of a "
+ "roadmap. Convert minutes to hours correctly: 30 minutes is "
  "0.5 hours, 15 minutes is 0.25 hours, 45 minutes is 0.75 hours, 90 minutes is 1.5 hours. "
  "The phase durations must add up to exactly the time frame the user asked for, and the number of modules "
  "in the overview must match the modules listed. Warn only when a timeline is clearly unrealistic (less "
@@ -90,6 +93,9 @@ role("Sales Representative",100,"Product Knowledge;Finding Customers;Sales Pitch
 role("Customer Support Specialist",80,"Communication Skills;Product Knowledge;Handling Complaints;Phone Chat and Email Support;Ticketing Tools;Quality and Feedback")
 role("Human Resources Officer",140,"HR Basics;Recruitment and Interviews;Employee Records;Payroll Basics;Training and Development;Workplace Policies and Law")
 role("Project Manager",180,"Project Planning Basics;Scope and Scheduling;Budget and Resources;Team Communication;Risk Management;Delivery and Reporting")
+role("Product Manager",180,"Product Thinking and Users;Market and Competitor Research;Product Roadmap and Prioritisation;User Stories and Requirements;Metrics and Analytics;Launch and Stakeholder Communication")
+role("Operations Manager",160,"Operations Basics;Process Mapping;Inventory and Supply Basics;Team Scheduling;Quality Control;Cost and Performance Reporting")
+role("Marketing Manager",160,"Marketing Strategy Basics;Customer and Market Research;Campaign Planning;Digital Marketing Channels;Budget and ROI;Brand and Team Management")
 role("Business Analyst",200,"Business Process Basics;Requirements Gathering;Data Analysis with Spreadsheets;Documentation and Diagrams;Stakeholder Communication;Solution Testing")
 role("Supply Chain Manager",180,"Supply Chain Basics;Procurement and Suppliers;Inventory Management;Warehousing and Logistics;Demand Planning;Cost and Performance Analysis")
 role("E-commerce Manager",140,"Online Store Basics;Product Listing and Pricing;Digital Marketing for Stores;Orders and Delivery;Customer Service Online;Store Analytics")
@@ -304,10 +310,11 @@ for i in range(240):
              "how much time can you study daily, in how many weeks do you want to finish, "
              "and what is your current level (beginner, intermediate or expert)?")
     elif style == 1:
-        weeks = random.choice(WEEKS)
+        # goal + timeframe given, daily/level missing -> roadmap straight
+        # away with defaults (beginner, 2 hours daily), never ask again.
+        weeks = random.choice([6,8,10,12,16])
         q = f"Make a {role_name} roadmap for {weeks} weeks."
-        a = (f"Good, {weeks} weeks noted. How much time can you study daily, "
-             f"and what is your current level (beginner, intermediate or expert)?")
+        a = J(roadmap_json(role_name, modules_for(role_name,"beginner"), weeks, 2, "beginner"))
     else:
         daily = random.choice([1,2,3])
         q = f"I want a {role_name} roadmap, {daily} hours daily, beginner level."
@@ -429,6 +436,54 @@ for i in range(160):
          "I will copy the exact topic video link for you.")
     new_examples.append(ex("v6_nolink", q, a))
 
+# 13) goal + timeframe + extra requirements, daily hours/level NOT given:
+# roadmap straight away with defaults (beginner, 2 hours daily). This is the
+# exact 2026-12-22 online-test failure: "Make a Product Manager roadmap in
+# 7 weeks, in English, with video links and hands-on practice." got
+# "What do you want to learn or practise?" instead of a roadmap.
+EXTRAS = ["in English, with video links and hands-on practice",
+          "with video lessons and practice tasks",
+          "in English with hands-on projects",
+          "with videos, assignments and practice",
+          "simple English, video links and practical work",
+          "with study material, videos and hands-on practice",
+          "in English, with free video lessons and practice",
+          "with weekly practice tasks and video lectures"]
+for i in range(900):
+    role_name = random.choice(list(R))
+    need = R[role_name][0]
+    weeks = random.choice([7,8,10,12,16] if need > 200 else [4,6,7,8,10,12])
+    style = random.randrange(5)
+    if style == 0:
+        q = f"Make a {role_name} roadmap in {weeks} weeks, {random.choice(EXTRAS)}."
+        daily, level = 2, "beginner"
+    elif style == 1:
+        q = random.choice([
+            f"I want to become a {role_name} in {weeks} weeks. Make my roadmap {random.choice(EXTRAS)}.",
+            f"{role_name} roadmap bana do, {weeks} weeks me, {random.choice(EXTRAS)}."])
+        daily, level = 2, "beginner"
+    elif style == 2:
+        level = random.choice(["beginner","intermediate"])
+        q = f"Make a {role_name} roadmap in {weeks} weeks, {level} level, {random.choice(EXTRAS)}."
+        daily = 2
+    elif style == 3:
+        daily = random.choice([1,1.5,2,3])
+        q = (f"Make a {role_name} roadmap in {weeks} weeks, {fmt(daily)} hours daily, "
+             f"{random.choice(EXTRAS)}.")
+        level = "beginner"
+    else:
+        q = f"{role_name} ka roadmap {weeks} haftay me bana do, video links or practice ke sath."
+        daily, level = 2, "beginner"
+    rm = roadmap_json(role_name, modules_for(role_name,level), weeks, daily, level,
+                      free=("free" in q))
+    new_examples.append(ex("v6_partial_direct", q, J(rm)))
+# the exact failed prompt, plus close variants
+for q in ["Make a Product Manager roadmap in 7 weeks, in English, with video links and hands-on practice.",
+          "Product Manager roadmap, 7 weeks, English, video links and hand practice.",
+          "I want a Product Manager roadmap in 7 weeks with videos and practice tasks."]:
+    rm = roadmap_json("Product Manager", modules_for("Product Manager","beginner"), 7, 2, "beginner")
+    new_examples.append(ex("v6_partial_direct", q, J(rm)))
+
 # ---------- assemble: filtered v5 + new v6 ----------
 def roadmap_bad(text):
     """True if a roadmap JSON label is internally inconsistent."""
@@ -453,13 +508,39 @@ def roadmap_bad(text):
             return True
     return False
 
+ASK_MISSING = re.compile(
+    r"beginner, intermediate or expert|how much time can you study|"
+    r"what is your current level|in how many weeks|how many weeks or months|"
+    r"what do you want to learn|what do you want to practise|"
+    r"how many hours (can you|do you)|daily time\?|your level\?", re.I)
+HAS_TIMEFRAME = re.compile(r"\d+\s*(weeks?|months?|haft)", re.I)
+
+def conflicting_ask(e):
+    """Assistant asks for missing info although goal+timeframe were given.
+
+    New rule (2026-12-22 Product Manager failure): goal + timeframe means
+    make the roadmap straight away with defaults, never ask again.
+    """
+    a = e["messages"][-1]["content"]
+    if a.strip().startswith("{"):
+        return False
+    if "what do you want to learn" in a.lower():
+        return True
+    if "?" not in a or not ASK_MISSING.search(a):
+        return False
+    user_text = " ".join(m["content"] for m in e["messages"] if m["role"] == "user")
+    return bool(HAS_TIMEFRAME.search(user_text))
+
 def load_v5(name):
     rows, dropped = [], 0
     for line in open(os.path.join(V5, name)):
         e = json.loads(line)
         a = e["messages"][-1]["content"]
-        if "Are you ready" in a or roadmap_bad(a):
+        if "Are you ready" in a or roadmap_bad(a) or conflicting_ask(e):
             dropped += 1; continue
+        # one consistent system rule in every example
+        if e["messages"] and e["messages"][0]["role"] == "system":
+            e["messages"][0]["content"] = SYSTEM
         rows.append(e)
     print(name, "kept", len(rows), "dropped", dropped)
     return rows
