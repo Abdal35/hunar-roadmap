@@ -590,11 +590,12 @@ def create_custom_model(body: CustomModelCreate, admin: dict = Depends(require_a
         raise HTTPException(status_code=400, detail="Unknown provider preset")
     if not model:
         raise HTTPException(status_code=400, detail="Model must not be empty")
-    if not api_key:
-        raise HTTPException(status_code=400, detail="API key must not be empty")
     base_url = (body.base_url or "").strip()
     if not base_url and provider in prov.PRESET_MAP:
         base_url = prov.PRESET_MAP[provider]["base_url"]
+    # HF Space: key (HF token) is optional.
+    if not api_key and "hf.space" not in base_url.lower():
+        raise HTTPException(status_code=400, detail="API key must not be empty")
     if not _valid_base_url(base_url):
         raise HTTPException(
             status_code=400,

@@ -251,7 +251,8 @@ def resolve_provider(conn, provider_id: str) -> dict:
         if row is None:
             raise ValueError(f"Custom model '{slug}' not found")
         key = decrypt_key(row["api_key_encrypted"] or "")
-        if not key:
+        # HF Space providers may run without a token (key is optional).
+        if not key and "hf.space" not in (row["base_url"] or "").lower():
             raise ValueError(f"No API key set for {row['display_name']}")
         return {"kind": "openai", "base_url": row["base_url"],
                 "model": row["model"], "api_key": key,

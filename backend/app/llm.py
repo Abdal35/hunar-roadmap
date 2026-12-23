@@ -89,6 +89,81 @@ async def _call_openai(kind_label, base_url, model, api_key, messages, timeout):
     return text, latency_ms
 
 
+async def _call_hf_space(label, base_url, model, api_key, messages, timeout):
+    """Hugging Face ZeroGPU Space (Gradio) — our trained model hosted
+    there until Codespace resets. POST /gradio_api/call/chat with the
+    messages as a JSON string, then read the SSE result stream.
+    api_key is an optional HF token (quota is charged to that account);
+    blank means call without a header."""
+    root = base_url.rstrip("/")
+    headers = {"Content-Type": "application/json"}
+    if (api_key or "").strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+    started = time.monotonic()
+    budget = max(timeout, 150.0)
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(budget)) as client:
+            resp = await client.post(
+                root + "/gradio_api/call/chat", headers=headers,
+                json={"data": [json.dumps(messages), 2000]})
+            if resp.status_code != 200:
+                if _is_auth_error(resp.status_code, resp.text):
+                    raise ProviderAuthError(
+                        f"{label} rejected the Hugging Face token "
+                        f"(HTTP {resp.status_code})")
+                raise LLMError(
+                    f"{label} answered with HTTP {resp.status_code}: "
+                    f"{resp.text[:200]}")
+            event_id = resp.json().get("event_id")
+            if not event_id:
+                raise LLMError(f"{label} returned no event id")
+            async with client.stream(
+                    "GET", f"{root}/gradio_api/call/chat/{event_id}",
+                    headers=headers) as stream:
+                if stream.status_code != 200:
+                    body = (await stream.aread()).decode("utf-8", "replace")
+                    raise LLMError(
+                        f"{label} answered with HTTP {stream.status_code}: "
+                        f"{body[:200]}")
+                event = ""
+                async for line in stream.aiter_lines():
+                    if line.startswith("event:"):
+                        event = line.split(":", 1)[1].strip()
+                    elif line.startswith("data:"):
+                        payload = line.split(":", 1)[1].strip()
+                        if event == "complete":
+                            data = json.loads(payload)
+                            text = data[0] if isinstance(data, list) and data else ""
+                            if not text:
+                                raise LLMError(f"{label} returned an empty reply")
+                            latency_ms = int((time.monotonic() - started) * 1000)
+                            return str(text), latency_ms
+                        if event == "error":
+                            msg = payload
+                            try:
+                                parsed = json.loads(payload)
+                                if isinstance(parsed, dict):
+                                    msg = str(parsed.get("error") or payload)
+                            except Exception:
+                                pass
+                            if "quota" in msg.lower() or msg in ("null", "None", ""):
+                                raise LLMError(
+                                    f"{label} daily GPU quota is finished — "
+                                    "try again tomorrow or add a Hugging Face token")
+                            raise LLMError(f"{label} error: {msg[:200]}")
+    except (ProviderAuthError, LLMError):
+        raise
+    except httpx.TimeoutException:
+        raise LLMError(f"{label} did not answer in time")
+    except httpx.HTTPError as e:
+        raise LLMError(f"Could not reach {label}: {e}")
+    raise LLMError(f"{label} returned no reply")
+
+
+def _is_hf_space(base_url) -> bool:
+    return "hf.space" in (base_url or "").lower()
+
+
 def _to_gemini_contents(messages):
     """OpenAI-style messages -> Gemini contents (roles user/model).
     A system message is folded into the first user turn as context."""
@@ -195,7 +270,11 @@ async def llm_chat(conn, messages, timeout=120.0, provider_id=None):
     kind = resolved["kind"]
     pid = resolved["provider_id"]
     try:
-        if kind == "openai":
+        if kind == "openai" and _is_hf_space(resolved["base_url"]):
+            text, latency = await _call_hf_space(
+                resolved["label"], resolved["base_url"], resolved["model"],
+                resolved["api_key"], messages, timeout)
+        elif kind == "openai":
             text, latency = await _call_openai(
                 resolved["label"], resolved["base_url"], resolved["model"],
                 resolved["api_key"], messages, timeout)
@@ -335,7 +414,11 @@ async def test_provider(conn, provider_id: str):
     pid = resolved["provider_id"]
     messages = [{"role": "user", "content": "Reply with exactly: OK"}]
     try:
-        if resolved["kind"] == "openai":
+        if resolved["kind"] == "openai" and _is_hf_space(resolved["base_url"]):
+            text, latency = await _call_hf_space(
+                resolved["label"], resolved["base_url"], resolved["model"],
+                resolved["api_key"], messages, 150.0)
+        elif resolved["kind"] == "openai":
             text, latency = await _call_openai(
                 resolved["label"], resolved["base_url"], resolved["model"],
                 resolved["api_key"], messages, 60.0)
