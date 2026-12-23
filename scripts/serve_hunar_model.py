@@ -127,7 +127,8 @@ async def chat(req: Request):
     msgs = body.get("messages", [])
     max_tokens = min(int(body.get("max_tokens") or 1200), 3000)
     ids = tok.apply_chat_template(
-        msgs, add_generation_prompt=True, enable_thinking=False,
+        msgs, tools=body.get("tools") or None,
+        add_generation_prompt=True, enable_thinking=False,
         return_tensors="pt", return_dict=True).to(device)
     with torch.no_grad():
         # repetition_penalty stops greedy decoding falling into a repeat

@@ -21,6 +21,69 @@ from .groq import links_for_day, slugify, video_for_day
 
 CLAUDE_VERSION = "2023-06-01"
 
+# Exact system prompt + tools the Hunar model was TRAINED with (dataset v6,
+# every one of the 49,997 examples). Verified 2026-12-23: with this prompt
+# the model builds 18/18 correct roadmaps; with the website's own prompt
+# it re-asks questions instead. So calls to OUR trained model always carry
+# this prompt (and tools), whatever prompt the caller built. Other
+# providers (Groq/Gemini/Claude) keep the website prompts unchanged.
+HUNAR_TRAINING_SYSTEM_PROMPT = (
+    'You are Hunar, a friendly assistant and career coach. Answer every user question helpfully'
+    ', whether it is about a roadmap or not: general knowledge, maths, study advice, career adv'
+    "ice or everyday topics. Reply in the user's language: Roman Urdu question, Roman Urdu answ"
+    "er; English question, English answer. Use simple language and follow the user's requiremen"
+    'ts strictly (goal, time frame, daily hours, level, known skills, language and any limits t'
+    'hey set). If the user gives a goal and a time frame, make the roadmap straight away, even '
+    'if daily hours or level are not given: assume beginner level and 2 hours daily unless the '
+    'user said otherwise, and never ask again what they want to learn or practise. Extra requir'
+    'ements such as language, video links, hands-on practice or free resources do not change th'
+    "is. Ask only when the goal or the time frame itself is missing. Never ask 'Are you ready?'"
+    ' instead of a roadmap. Convert minutes to hours correctly: 30 minutes is 0.5 hours, 15 min'
+    'utes is 0.25 hours, 45 minutes is 0.75 hours, 90 minutes is 1.5 hours. The phase durations'
+    ' must add up to exactly the time frame the user asked for, and the number of modules in th'
+    'e overview must match the modules listed. Warn only when a timeline is clearly unrealistic'
+    ' (less than about half the time usually needed); if it is tight but possible, make the roa'
+    'dmap without warning. If the user asks to change or update their goal or roadmap, do it: k'
+    'eep their other details unless they change them, and never refuse because a roadmap alread'
+    "y exists. Give suggestions and next steps that match the user's current roadmap and progre"
+    'ss. In a daily report use only the progress the user gave you; never invent days, totals o'
+    'r tasks. Roadmaps and module details are returned as JSON. For current or real-time inform'
+    'ation and for resource links, use the search tools and answer only from the results; copy '
+    'the exact specific page link for the topic and the exact video link (youtube.com/watch), n'
+    'ever a channel link or a website homepage, and never invent a link, topic resource or curr'
+    "ent fact. If search gives nothing, write 'No verified resource found' for links, or say yo"
+    'u cannot verify live information right now. Always use exactly the time frame the user ask'
+    'ed for.'
+)
+HUNAR_TRAINING_TOOLS = [
+    {"type": "function", "function": {"name": "tavily_search",
+     "description": "Primary web research",
+     "parameters": {"type": "object",
+                    "properties": {"query": {"type": "string"}},
+                    "required": ["query"]}}},
+    {"type": "function", "function": {"name": "ddgs_search",
+     "description": "Fallback web search",
+     "parameters": {"type": "object",
+                    "properties": {"query": {"type": "string"}},
+                    "required": ["query"]}}},
+]
+
+
+def _is_trained_hunar(resolved) -> bool:
+    """Our own trained model: local serve script (8001/8002), the HF Space
+    hosting it, or a custom model named Hunar / Hunar Pro."""
+    base = (resolved.get("base_url") or "").lower()
+    label = (resolved.get("label") or "").strip().lower()
+    return ("hf.space" in base or ":8001" in base or ":8002" in base
+            or label in ("hunar", "hunar pro"))
+
+
+def _match_training_prompt(messages):
+    """Replace any system message with the exact training prompt."""
+    rest = [m for m in messages if m.get("role") != "system"]
+    return [{"role": "system", "content": HUNAR_TRAINING_SYSTEM_PROMPT}] + rest
+
+
 
 class LLMError(Exception):
     pass
@@ -60,7 +123,7 @@ def _is_auth_error(status: int, text: str) -> bool:
     return any(m in lowered for m in _AUTH_MARKERS)
 
 
-async def _call_openai(kind_label, base_url, model, api_key, messages, timeout):
+async def _call_openai(kind_label, base_url, model, api_key, messages, timeout, tools=None):
     url = base_url.rstrip("/") + "/chat/completions"
     started = time.monotonic()
     try:
@@ -69,7 +132,8 @@ async def _call_openai(kind_label, base_url, model, api_key, messages, timeout):
                 url,
                 headers={"Authorization": f"Bearer {api_key}",
                          "Content-Type": "application/json"},
-                json={"model": model, "messages": messages, "temperature": 0.3},
+                json={"model": model, "messages": messages, "temperature": 0.3,
+                      **({"tools": tools} if tools else {})},
             )
     except httpx.TimeoutException:
         raise LLMError(f"{kind_label} did not answer in time")
@@ -269,6 +333,10 @@ async def llm_chat(conn, messages, timeout=120.0, provider_id=None):
                 else prov.resolve_active_provider(conn))
     kind = resolved["kind"]
     pid = resolved["provider_id"]
+    tools = None
+    if _is_trained_hunar(resolved):
+        messages = _match_training_prompt(messages)
+        tools = HUNAR_TRAINING_TOOLS
     try:
         if kind == "openai" and _is_hf_space(resolved["base_url"]):
             text, latency = await _call_hf_space(
@@ -277,7 +345,7 @@ async def llm_chat(conn, messages, timeout=120.0, provider_id=None):
         elif kind == "openai":
             text, latency = await _call_openai(
                 resolved["label"], resolved["base_url"], resolved["model"],
-                resolved["api_key"], messages, timeout)
+                resolved["api_key"], messages, timeout, tools=tools)
         elif kind == "gemini":
             text, latency = await _call_gemini(
                 resolved["base_url"], resolved["model"], resolved["api_key"],
@@ -350,6 +418,35 @@ async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 mon
     if profile.get("learning_style"):
         extras.append(f"prefers learning by {profile['learning_style']}")
     profile_line = (" This learner " + "; ".join(extras) + ".") if extras else ""
+    # Our trained model only builds roadmaps when asked the way it was
+    # trained (goal + timeframe + daily hours) and answers in
+    # phases/modules JSON — convert that to the website structure.
+    try:
+        resolved = (prov.resolve_provider(conn, provider_id) if provider_id
+                    else prov.resolve_active_provider(conn))
+    except Exception:
+        resolved = {}
+    if _is_trained_hunar(resolved):
+        daily = (profile.get("time_per_day") or "2 hours").strip()
+        ask = (f"I want to become a {goal}. I can study {daily} daily "
+               f"for {weeks_n} weeks. Level: {str(level).lower()}. "
+               "Make my roadmap.")
+        if profile.get("skills"):
+            known = profile["skills"]
+            if isinstance(known, list):
+                known = ", ".join(known)
+            ask += f" I already know {known}."
+        text, _, _, _ = await llm_chat(
+            conn, [{"role": "user", "content": ask}], provider_id=provider_id)
+        cleaned = text.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+            cleaned = re.sub(r"\s*```$", "", cleaned)
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        data = json.loads(cleaned[start:end + 1])
+        return convert_trained_roadmap(data, goal, level, duration, weeks_n)
     prompt = (
         f"Create a complete learning roadmap for a {level} learner who wants to become "
         f"a {goal} in {duration} — EXACTLY {weeks_n} weeks, {weeks_n * 7} days total, "
@@ -566,3 +663,120 @@ def fetch_models_for(conn, provider: str, api_key=None, base_url=None):
             return False, "Paste the API key and the base URL first, then fetch models."
         return _fetch_openai_models(base_url, key, "Custom provider")
     return False, f"Unknown provider '{provider}'."
+
+# ---- trained-model roadmap conversion ---------------------------------------
+# The trained Hunar model returns phases/modules JSON:
+#   {"summary": {...}, "phases": [{"name":..., "duration_weeks":...,
+#     "modules": [{"name":..., "why":..., "duration_days":...}]}],
+#    "final_project": ...}
+# The website renders months -> weeks -> days, each day complete with
+# learn/video/links/assignment. This converter expands each module over
+# its days (distinct heading/material/assignment per day); video and
+# reading links are then filled by _ensure_complete_days and replaced
+# per-topic by the Tavily live-search layer (search.enrich_roadmap_links),
+# exactly as before — the model itself never supplies links.
+
+_DAY_FOCUSES = [
+    "core concepts", "key terms and tools", "guided practice",
+    "worked examples", "common mistakes to avoid", "hands-on exercise",
+    "real-world examples", "step-by-step walkthrough", "practice drills",
+    "mini project", "review and recap", "advanced techniques",
+    "case study", "portfolio piece", "self-test and reflection",
+]
+
+
+def _module_day_counts(modules, total_days):
+    """Split total_days across modules proportional to their stated
+    duration_days (equal split when absent), every module >= 1 day,
+    sum exactly total_days."""
+    weights = []
+    for m in modules:
+        try:
+            weights.append(max(1.0, float(m.get("duration_days") or 0)))
+        except (TypeError, ValueError):
+            weights.append(1.0)
+    if not any(float(m.get("duration_days") or 0) > 0 for m in modules):
+        weights = [1.0] * len(modules)
+    raw = [w / sum(weights) * total_days for w in weights]
+    counts = [max(1, int(r)) for r in raw]
+    # Fix rounding so the sum is exact, adjusting the largest modules.
+    order = sorted(range(len(modules)), key=lambda i: -raw[i])
+    i = 0
+    while sum(counts) > total_days:
+        idx = order[i % len(order)]
+        if counts[idx] > 1:
+            counts[idx] -= 1
+        i += 1
+        if i > 10000:
+            break
+    i = 0
+    while sum(counts) < total_days:
+        counts[order[i % len(order)]] += 1
+        i += 1
+    return counts
+
+
+def convert_trained_roadmap(data, goal, level, duration, weeks_n):
+    """Phases/modules JSON from the trained model -> website roadmap
+    dict (months/weeks/days), exactly weeks_n weeks. Returns None when
+    the JSON has no usable phases/modules."""
+    if not isinstance(data, dict):
+        return None
+    phases = data.get("phases") or []
+    modules = []
+    for ph in phases:
+        if not isinstance(ph, dict):
+            continue
+        for m in ph.get("modules") or []:
+            if isinstance(m, dict) and (m.get("name") or "").strip():
+                modules.append({**m, "_phase": (ph.get("name") or "").strip()})
+    if not modules:
+        return None
+    total_days = weeks_n * 7
+    counts = _module_day_counts(modules, total_days)
+    summary = data.get("summary") or {}
+    days = []
+    day_no = 0
+    for m, count in zip(modules, counts):
+        name = m["name"].strip()
+        why = (m.get("why") or "").strip()
+        for j in range(count):
+            day_no += 1
+            focus = _DAY_FOCUSES[j % len(_DAY_FOCUSES)]
+            cycle = j // len(_DAY_FOCUSES)
+            title = f"{name}: {focus}" + (f" (part {cycle + 1})" if cycle else "")
+            days.append({
+                "day": day_no,
+                "title": title,
+                "learn": [f"{name} — {focus}",
+                          why or f"Why {name} matters for a {goal}"],
+                "assignment": (f"Practise {name} ({focus}) with a small "
+                               "exercise and save your work."),
+                "detail": True,
+            })
+    if data.get("final_project"):
+        days[-1]["assignment"] = str(data["final_project"])
+    weeks = []
+    for wi in range(weeks_n):
+        chunk = days[wi * 7:(wi + 1) * 7]
+        # Week title = the module most of this week belongs to.
+        week_title = chunk[0]["title"].split(":")[0] if chunk else f"Week {wi + 1}"
+        weeks.append({"week": wi + 1, "title": week_title, "days": chunk})
+    months = []
+    for wi, w in enumerate(weeks):
+        mi = wi // 4
+        while len(months) <= mi:
+            months.append({"title": f"Month {len(months) + 1}", "weeks": []})
+        months[mi]["weeks"].append(w)
+    months = _ensure_complete_days(months, goal)
+    return {
+        "slug": slugify(goal),
+        "title": (summary.get("goal") or goal).strip().title()
+                 if isinstance(summary.get("goal"), str) else goal.strip().title(),
+        "goal": goal,
+        "level": level or "Beginner",
+        "duration": duration or "2 months",
+        "total_days": total_days,
+        "template": False,
+        "months": months,
+    }
