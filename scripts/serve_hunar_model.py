@@ -5,7 +5,7 @@ Run from the repo root, one terminal per model:
     python scripts/serve_hunar_model.py --variant 1.7b   # port 8001
     python scripts/serve_hunar_model.py --variant 4b     # port 8002 (2nd terminal)
 
-Without --variant it serves the v5 1.7B adapter on port 8001. The website
+Without --variant it serves the v6 1.7B adapter on port 8001. The website
 auto-registers each model (Admin -> Providers + chat model switcher) once
 its adapter folder exists under model/. Base models download once
 (Qwen3-1.7B ~3.4 GB, Qwen3-4B ~8 GB). CPU works but is slow; a GPU is
@@ -32,7 +32,7 @@ except ImportError as e:
 
 ROOT = Path(__file__).resolve().parent.parent
 VARIANTS = {
-    "1.7b": dict(base="Qwen/Qwen3-1.7B", adapter="hunar-lora-1.7b-v5",
+    "1.7b": dict(base="Qwen/Qwen3-1.7B", adapter="hunar-lora-1.7b-v6",
                  port=8001, model_id="Qwen 3-1.7B"),
     "4b": dict(base="Qwen/Qwen3-4B", adapter="hunar-lora-4b-v5",
                port=8002, model_id="Qwen 3-4B"),

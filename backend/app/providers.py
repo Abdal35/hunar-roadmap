@@ -278,7 +278,7 @@ def ensure_local_hunar_model(conn) -> None:
         specs = [
             # slug, model id, display name, adapter folder, env url, default url
             ("hunar-model-1-7b-v5", "Qwen 3-1.7B", "Hunar",
-             "hunar-lora-1.7b-v5", "HUNAR_MODEL_1_7B_URL",
+             "hunar-lora-1.7b-v6", "HUNAR_MODEL_1_7B_URL",
              "http://localhost:8001/v1"),
             ("hunar-model-4b-v5", "Qwen 3-4B", "Hunar Pro",
              "hunar-lora-4b-v5", "HUNAR_MODEL_4B_URL",

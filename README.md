@@ -96,7 +96,7 @@ flowchart TD
 | **Roadmap library** | 22 pre-built roadmaps in the DB, served matched + customised; new LLM roadmaps are saved for reuse |
 | **Daily tasks** | Today's task, mark done, submit assignment (file / picture / link), pending-task reminder popup + header bar |
 | **Progress & report** | Day X of Y, completion %, streak, daily report table |
-| **Own trained model** | Qwen3-1.7B base (~3.4 GB, downloaded separately) fine-tuned with a Hunar LoRA adapter (`model/hunar-lora-1.7b-v5/`, carried in parts and assembled on first run) on our own dataset v5 (`dataset/`) |
+| **Own trained model** | Qwen3-1.7B base (~3.4 GB, downloaded separately) fine-tuned with a Hunar LoRA adapter (`model/hunar-lora-1.7b-v6/`, carried in parts and assembled on first run) on our own dataset v6 (`dataset/`) |
 | **Live search** | Tavily per-topic live search at generation time so every day links to the exact topic page / video, never a homepage or channel |
 | **Multi-provider LLM** | Groq, Gemini, Claude built in + admin-added custom OpenAI-compatible models (incl. our own Hunar Model) |
 | **Admin panel** | Dashboard with real charts, Users CRUD, Roadmap Library, Providers, Reports, full Settings |
@@ -200,7 +200,7 @@ or returned by any API.
 | Frontend | React 19, Vite, Tailwind CSS v4, React Router |
 | Backend | FastAPI, Uvicorn, SQLite, PyJWT, httpx, cryptography (Fernet) |
 | AI / ML | Qwen3-1.7B + LoRA fine-tuning (Unsloth, QLoRA), TF-IDF roadmap matcher, Groq / Gemini / Claude APIs, Tavily live search |
-| Training | Google Colab (T4 GPU), own dataset v5 (train 5,967, val 749, test 748, unseen 80; training script `dataset/full_train_v5_dual.py`) |
+| Training | Kaggle (GPU T4 x2), own dataset v6 (train 49,997, val 4,319, test 4,312, unseen 160) |
 | Hosting / Dev | GitHub Codespaces (app + API + model server), GitHub repo |
 
 ## Architecture diagram
@@ -245,9 +245,9 @@ flowchart TB
 | Item | Detail |
 |---|---|
 | Base model | Qwen/Qwen3-1.7B (~3.4 GB, downloaded separately — not in this repo) |
-| Trained adapter | `model/hunar-lora-1.7b-v5/` — Hunar LoRA adapter trained by us on dataset v5 (parts assembled + sha256-verified on first run) |
-| Training | Unsloth QLoRA (r=16, alpha=32) on Google Colab T4; checkpoint-1300/1300, unseen valid JSON 95%, no invented links 100%, behaviour 10/10 |
-| Dataset | dataset v5 (train 5,967, val 749, test 748, unseen 80); training script `dataset/full_train_v5_dual.py` |
+| Trained adapter | `model/hunar-lora-1.7b-v6/` — Hunar LoRA adapter trained by us on dataset v6 (parts assembled + sha256-verified on first run) |
+| Training | Unsloth QLoRA (r=16, alpha=32) on Kaggle GPU T4 x2; 6,239/6,239 steps, final loss ~0.050, valid JSON 100% (n=37), no invented links 100% (n=60), has-all-keys 100% |
+| Dataset | dataset v6 (train 49,997, val 4,319, test 4,312, unseen 160; 119 trained categories, 8 held-out) |
 | Behaviour taught | Ask when info is missing, warn on unrealistic timelines, always the exact asked timeframe, copy exact specific links (never invent, never homepage/channel) |
 | Serving | OpenAI-compatible server; registered in Admin, Providers as a custom model ("Hunar", model "Qwen 3-1.7B") |
 
