@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../api';
 import I from '../../components/icons';
-import { AdminPage, AdminHeader, StatusPill, adminCard, btnPrimary } from '../../components/AdminUI';
+import { AdminPage, AdminHeader, StatusPill, SheetClose, sheetHeader, adminCard, btnPrimary } from '../../components/AdminUI';
 
 // Render helpers: backend values are shown as text only. Anything unexpected
 // (object, array, null) becomes a dash instead of crashing the whole page.
@@ -48,6 +48,9 @@ export default function AdminUsers(){
     .then(u=>{ setUsers(Array.isArray(u) ? u.filter(x=>x && typeof x==='object') : []); setLoaded(true) })
     .catch(()=>{ setOffline(true); setLoaded(true) });
   useEffect(()=>{ load() },[]);
+  // Escape closes any open sheet (desktop); mobile uses the sticky cross.
+  useEffect(()=>{ if(!sel && !adding) return; const k=e=>{ if(e.key==='Escape'){ setSel(null); setEditing(false); setAdding(false); } };
+    document.addEventListener('keydown',k); return ()=>document.removeEventListener('keydown',k); },[sel,adding]);
   const open=async(u)=>{ setSel(u); setDetail(null); setEditing(false); setFormError('');
     try{ setDetail(await api.adminUser(u.id)) }
     catch{ setDetail({user:u,profile:{goal:u.goal,level:u.level},current_roadmap:u.current_roadmap,progress:{percent:u.progress_percent},tasks:[]}) } };
@@ -120,9 +123,9 @@ export default function AdminUsers(){
 
     {adding && <>
       <div className="fixed inset-0 bg-black/40 z-40" onClick={()=>setAdding(false)}/>
-      <div className="fixed z-50 inset-x-4 bottom-4 md:inset-x-auto md:right-6 md:top-6 md:bottom-auto md:w-[420px] bg-white dark:bg-[#151522] rounded-2xl shadow-2xl p-5 overflow-y-auto max-h-[90vh]">
-        <div className="flex justify-between items-start"><h2 className="text-lg font-extrabold">Add user</h2>
-          <button onClick={()=>setAdding(false)} className="text-[#5B6472] text-xl leading-none">×</button></div>
+      <div className="fixed z-50 inset-x-4 bottom-4 md:inset-x-auto md:right-6 md:top-6 md:bottom-auto md:w-[420px] bg-white dark:bg-[#151522] rounded-2xl shadow-2xl p-5 overflow-y-auto max-h-[88dvh]">
+        <div className={sheetHeader}><h2 className="text-lg font-extrabold">Add user</h2>
+          <SheetClose onClick={()=>setAdding(false)} label="Close add user"/></div>
         <UserForm initial={{name:'',username:'',email:'',password:'',is_admin:false,passwordRequired:true}}
           submitLabel="Create user" onSubmit={createUser} onCancel={()=>setAdding(false)} busy={busy} error={formError}/>
       </div>
@@ -130,8 +133,8 @@ export default function AdminUsers(){
 
     {sel && <>
       <div className="fixed inset-0 bg-black/40 z-40" onClick={()=>setSel(null)}/>
-      <div className="fixed z-50 inset-x-4 bottom-4 md:inset-x-auto md:right-6 md:top-6 md:bottom-6 md:w-[420px] bg-white dark:bg-[#151522] rounded-2xl shadow-2xl p-5 overflow-y-auto">
-        <div className="flex justify-between items-start"><div className="flex items-center gap-3"><span className="w-12 h-12 rounded-full bg-[#7C3AED] text-white flex items-center justify-center text-lg font-extrabold shrink-0">{String(txt(sel.name))[0].toUpperCase()}</span><div><h2 className="text-lg font-extrabold">{txt(sel.name)}</h2><p className="text-sm text-[#5B6472] dark:text-slate-400">{txt(sel.email)}</p></div></div><button onClick={()=>setSel(null)} className="text-[#5B6472] text-xl leading-none">×</button></div>
+      <div className="fixed z-50 inset-x-4 bottom-4 md:inset-x-auto md:right-6 md:top-6 md:bottom-6 md:w-[420px] bg-white dark:bg-[#151522] rounded-2xl shadow-2xl p-5 overflow-y-auto max-h-[88dvh] md:max-h-none">
+        <div className={sheetHeader}><div className="flex items-center gap-3"><span className="w-12 h-12 rounded-full bg-[#7C3AED] text-white flex items-center justify-center text-lg font-extrabold shrink-0">{String(txt(sel.name))[0].toUpperCase()}</span><div><h2 className="text-lg font-extrabold">{txt(sel.name)}</h2><p className="text-sm text-[#5B6472] dark:text-slate-400">{txt(sel.email)}</p></div></div><SheetClose onClick={()=>{setSel(null); setEditing(false);}} label="Close user view"/></div>
         {editing
           ? <UserForm initial={{name:sel.name||'',username:sel.username||'',email:sel.email||'',password:'',is_admin:!!sel.is_admin}}
               submitLabel="Save changes" onSubmit={updateUser} onCancel={()=>setEditing(false)} busy={busy} error={formError}/>

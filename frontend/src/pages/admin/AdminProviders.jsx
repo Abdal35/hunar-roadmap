@@ -44,7 +44,10 @@ export default function AdminProviders() {
   const load = async () => {
     try {
       const [p, m] = await Promise.all([api.adminProviders(), api.adminCustomModels()]);
-      setData(p); setModels(m); setOffline(false);
+      // Guard unexpected shapes so the page never crashes on bad data.
+      setData(p && Array.isArray(p.providers) ? p : { providers: [], presets: [] });
+      setModels(Array.isArray(m) ? m : (Array.isArray(m?.models) ? m.models : []));
+      setOffline(false);
     } catch { setOffline(true); }
   };
   useEffect(() => { load(); }, []);

@@ -1,3 +1,4 @@
+import I from './icons';
 // Shared professional admin design system — website lavender/violet theme,
 // slim final header card (violet accent on the left corner, same as the
 // chatting/roadmap pages), consistent 1100px content width on every page.
@@ -11,6 +12,22 @@ export const btnPrimary =
   'inline-flex items-center justify-center gap-1.5 bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold px-5 py-2.5 rounded-full text-sm disabled:opacity-60 transition-colors';
 export const btnGhost =
   'inline-flex items-center justify-center gap-1.5 border border-[#DDD6FE] dark:border-[#262640] bg-white dark:bg-white/5 font-bold px-4 py-2.5 rounded-full text-sm disabled:opacity-60 hover:bg-[#F5F3FF] dark:hover:bg-white/10 transition-colors';
+
+// Round lavender close (cross) button for admin sheets/popups — always
+// visible in the sheet's sticky header so mobile users can get back out.
+export function SheetClose({ onClick, label = 'Close' }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick}
+      className="w-9 h-9 rounded-full bg-[#EDE9FE] dark:bg-white/10 text-[#5B6472] dark:text-slate-300 flex items-center justify-center shrink-0 active:scale-95 transition">
+      {I.x({ width: 18, height: 18 })}
+    </button>
+  );
+}
+
+// Sticky sheet header: stays pinned while the sheet scrolls, so the
+// close button never scrolls away on a full-screen mobile sheet.
+export const sheetHeader =
+  'sticky top-0 z-10 -mx-5 -mt-5 px-5 pt-5 pb-3 bg-white dark:bg-[#151522] rounded-t-2xl flex justify-between items-start gap-3';
 
 export function AdminPage({ children }) {
   return (

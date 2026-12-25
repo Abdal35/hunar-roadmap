@@ -469,7 +469,7 @@ export default function Home(){
     {historyOpen && <>
       <div className="fixed inset-0 bg-black/25 z-40" onClick={()=>setHistoryOpen(false)}/>
       <div className="fixed z-50 bg-[#E0D9F7] dark:bg-[#151522] shadow-2xl max-md:inset-x-0 max-md:bottom-0 max-md:rounded-t-3xl max-md:max-h-[70vh] md:right-0 md:top-0 md:bottom-0 md:w-[320px] md:rounded-l-[28px] p-5 overflow-y-auto">
-        <div className="flex items-center justify-between mb-4"><h2 className="text-lg font-extrabold">Your chats</h2><button onClick={()=>setHistoryOpen(false)} className="text-[#5B6472]">{I.x({})}</button></div>
+        <div className="sticky top-0 z-10 -mx-5 -mt-5 px-5 pt-5 pb-3 bg-[#E0D9F7] dark:bg-[#151522] flex items-center justify-between"><h2 className="text-lg font-extrabold">Your chats</h2><button aria-label="Close chats" title="Close" onClick={()=>setHistoryOpen(false)} className="w-9 h-9 rounded-full bg-[#EDE9FE] dark:bg-white/10 text-[#5B6472] dark:text-slate-300 flex items-center justify-center shrink-0 active:scale-95 transition">{I.x({width:18,height:18})}</button></div>
         <button onClick={startNew} className="w-full bg-[#7C3AED] text-white font-bold py-3 rounded-full mb-4">Start a new chat</button>
         {threads.length===0 ? <p className="text-sm text-[#5B6472] dark:text-slate-400">No past chats yet. Your chats will appear here.</p> :
           threads.map(t=><div key={t.id} className="bg-transparent dark:bg-transparent border border-[#B8A6E8] dark:border-[#262640] rounded-2xl px-3.5 py-3 mb-2.5 hover:border-[#7C3AED] transition">
@@ -505,7 +505,7 @@ export default function Home(){
     {showAuthPrompt && <>
       <div className="fixed inset-0 bg-black/40 z-50" onClick={()=>setShowAuthPrompt(false)}/>
       <div className="fixed z-[60] inset-x-4 top-[20%] md:inset-x-0 md:mx-auto md:max-w-sm bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-3xl shadow-2xl p-6 text-center">
-        <button aria-label="Close" onClick={()=>setShowAuthPrompt(false)} className="absolute top-3.5 right-3.5 text-[#5B6472] dark:text-slate-400">{I.x({width:18,height:18})}</button>
+        <button aria-label="Close" title="Close" onClick={()=>setShowAuthPrompt(false)} className="absolute top-3.5 right-3.5 w-9 h-9 rounded-full bg-[#EDE9FE] dark:bg-white/10 text-[#5B6472] dark:text-slate-300 flex items-center justify-center active:scale-95 transition">{I.x({width:18,height:18})}</button>
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-3"/>
         <h2 className="text-xl font-extrabold">Log in to start chatting</h2>
         <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2 leading-relaxed">Log in or create a free account to chat with Hunar, build your profile and get your day-by-day roadmap.</p>
