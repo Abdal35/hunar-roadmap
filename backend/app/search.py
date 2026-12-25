@@ -1,22 +1,29 @@
-"""Live web search for roadmap day links (Tavily).
+"""Live web search for roadmap day links and chat answers.
 
-When a Tavily API key is configured (Admin -> Settings, Fernet-encrypted
-in the settings table, or TAVILY_API_KEY env fallback), each roadmap day
-gets real, exact-topic links from a live search: reading pages plus a
-YouTube tutorial for that day's topic. Results are cached in the
-search_cache table (topic -> links) so repeat topics never spend quota
-again (free tier is ~1000 searches/month).
+Order is strictly sequential, never both at once (no clash, no mixed
+data): Tavily first when a key is configured (Admin -> Settings,
+Fernet-encrypted in the settings table, or TAVILY_API_KEY env
+fallback); only when Tavily has no key, fails, or its free quota is
+exhausted does the key-free DuckDuckGo fallback run (Bing HTML is the
+last resort when DuckDuckGo blocks the server IP with a captcha, as
+datacenter IPs often get). The user never sees which source answered
+and nothing needs re-setting: DuckDuckGo needs no key at all.
 
-No key / search failure / quota exhausted -> caller keeps the curated
-pool links from groq.py. Search must never break roadmap generation and
-never invent a link: only URLs Tavily actually returned are used.
+Results are cached in the search_cache table (topic -> links) so
+repeat topics never spend quota again (Tavily free tier is ~1000
+searches/month). Search must never break roadmap generation and never
+invent a link: only URLs a search actually returned are used. When
+every source fails the caller keeps the curated pool links from
+groq.py.
 """
 import asyncio
+import base64
+import html as _html
 import json
 import os
 import re
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 
@@ -44,6 +51,15 @@ def tavily_key(conn) -> str:
 
 def tavily_configured(conn) -> bool:
     return bool(tavily_key(conn))
+
+
+def live_search_enabled(conn) -> bool:
+    """Admin toggle. When off, NO live search runs (Tavily or the
+    key-free fallback). A broken conn must not crash generation."""
+    try:
+        return bool(get_site_setting(conn, "live_search_enabled"))
+    except Exception:
+        return True
 
 
 def _norm_topic(topic: str) -> str:
@@ -155,6 +171,142 @@ def _norm_url(url: str) -> str:
     return f"{host}{path}" + (f"?{query}" if query else "")
 
 
+# ---- key-free fallback search (DuckDuckGo, then Bing) -------------------
+# Runs ONLY after Tavily failed / has no key / quota exhausted, so the
+# two sources never answer together. No key, no setting, nothing for
+# the admin to re-enter. DuckDuckGo's HTML endpoints captcha-block
+# many datacenter IPs (verified from this VM: HTTP 202 anomaly page),
+# so Bing HTML is tried last when DuckDuckGo returns no results.
+
+_DDG_HTML_URL = "https://html.duckduckgo.com/html/"
+_DDG_LITE_URL = "https://lite.duckduckgo.com/lite/"
+_BING_URL = "https://www.bing.com/search"
+_FREE_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9"}
+_FREE_SEMS = {}
+
+
+def _free_sem():
+    """Cap parallel key-free searches: hammering DuckDuckGo/Bing with
+    a whole roadmap at once is what gets the server IP blocked."""
+    loop = asyncio.get_running_loop()
+    sem = _FREE_SEMS.get(id(loop))
+    if sem is None:
+        sem = _FREE_SEMS[id(loop)] = asyncio.Semaphore(3)
+    return sem
+
+
+def _strip_tags(text):
+    return re.sub(r"\s+", " ",
+                  _html.unescape(re.sub(r"<[^>]+>", " ", text or ""))).strip()
+
+
+def _ddg_real_url(href):
+    href = _html.unescape(href or "").strip()
+    if href.startswith("//"):
+        href = "https:" + href
+    parsed = urlparse(href)
+    if "duckduckgo.com" in parsed.netloc:
+        uddg = parse_qs(parsed.query).get("uddg", [""])[0]
+        return unquote(uddg) if uddg else ""
+    return href
+
+
+def _parse_ddg(page, max_results):
+    results = []
+    # html.duckduckgo.com: result__a title link + result__snippet.
+    for m in re.finditer(
+            r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>'
+            r'(?:.*?<a[^>]+class="result__snippet"[^>]*>(.*?)</a>)?',
+            page or "", re.S):
+        url = _ddg_real_url(m.group(1))
+        if url.startswith("http"):
+            results.append({"title": _strip_tags(m.group(2)), "url": url,
+                            "content": _strip_tags(m.group(3) or "")})
+        if len(results) >= max_results:
+            return results
+    if results:
+        return results
+    # lite.duckduckgo.com: result-link + result-snippet table cells.
+    for m in re.finditer(
+            r"<a[^>]+class='result-link'[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>"
+            r"(?:.*?<td[^>]+class='result-snippet'[^>]*>(.*?)</td>)?",
+            page or "", re.S):
+        url = _ddg_real_url(m.group(1))
+        if url.startswith("http"):
+            results.append({"title": _strip_tags(m.group(2)), "url": url,
+                            "content": _strip_tags(m.group(3) or "")})
+        if len(results) >= max_results:
+            break
+    return results
+
+
+def _bing_real_url(href):
+    href = _html.unescape(href or "").strip()
+    parsed = urlparse(href)
+    if "bing.com" in parsed.netloc and parsed.path.startswith("/ck/"):
+        u = parse_qs(parsed.query).get("u", [""])[0]
+        if u.startswith("a1"):
+            try:
+                raw = u[2:]
+                raw += "=" * (-len(raw) % 4)
+                return base64.urlsafe_b64decode(raw).decode("utf-8", "ignore")
+            except Exception:
+                return ""
+        return ""
+    return href
+
+
+def _parse_bing(page, max_results):
+    results = []
+    for m in re.finditer(
+            r'<li class="b_algo".*?<h2[^>]*><a[^>]+href="([^"]+)"[^>]*>'
+            r'(.*?)</a></h2>(.*?)(?=<li class="b_algo"|</ol>)',
+            page or "", re.S):
+        url = _bing_real_url(m.group(1))
+        if not url.startswith("http"):
+            continue
+        snippet = ""
+        p = re.search(r"<p[^>]*>(.*?)</p>", m.group(3), re.S)
+        if p:
+            snippet = _strip_tags(p.group(1))
+        results.append({"title": _strip_tags(m.group(2)), "url": url,
+                        "content": snippet})
+        if len(results) >= max_results:
+            break
+    return results
+
+
+async def _ddg_search(client, query, max_results=8):
+    """Key-free live results [{title, url, content}], [] on any
+    failure. DuckDuckGo first; Bing only if DuckDuckGo gave nothing
+    (captcha/block). Sequential by design — one source per answer."""
+    async with _free_sem():
+        for url in (_DDG_HTML_URL, _DDG_LITE_URL):
+            try:
+                resp = await client.post(
+                    url, data={"q": query, "kl": "us-en"},
+                    headers=_FREE_UA, timeout=_TIMEOUT,
+                    follow_redirects=True)
+                if resp.status_code == 200:
+                    hits = _parse_ddg(resp.text, max_results)
+                    if hits:
+                        return hits
+            except Exception:
+                continue
+        try:
+            resp = await client.get(
+                _BING_URL, params={"q": query, "setlang": "en"},
+                headers=_FREE_UA, timeout=_TIMEOUT, follow_redirects=True)
+            if resp.status_code == 200:
+                return _parse_bing(resp.text, max_results)
+        except Exception:
+            pass
+    return []
+
+
 async def _search_one(client, key, topic, goal="", context=""):
     # Goal + week/module context keeps generic day titles ("Safety
     # fundamentals", "Practice day") on-topic: a Chef safety day and a
@@ -165,88 +317,139 @@ async def _search_one(client, key, topic, goal="", context=""):
         if part and part.lower() not in " ".join(parts).lower():
             parts.append(part)
     query = " — ".join(parts) + " tutorial"
-    resp = await client.post(TAVILY_URL, json={
-        "api_key": key,
-        "query": query,
-        "search_depth": "basic",
-        "max_results": 8,
-        "include_answer": False,
-    }, timeout=_TIMEOUT)
-    resp.raise_for_status()
     from .groq import _topic_words
     keywords = _topic_words(f"{topic} {context}")
-    return _pick(resp.json().get("results"), keywords)
+    # 1) Tavily first, when a key is set. A failure/quota error or an
+    #    empty result falls through — it never mixes with the fallback.
+    if key:
+        try:
+            resp = await client.post(TAVILY_URL, json={
+                "api_key": key,
+                "query": query,
+                "search_depth": "basic",
+                "max_results": 8,
+                "include_answer": False,
+            }, timeout=_TIMEOUT)
+            resp.raise_for_status()
+            links, video = _pick(resp.json().get("results"), keywords)
+            if links or video:
+                return links, video
+        except Exception:
+            pass
+    # 2) Key-free DuckDuckGo fallback (no key, nothing to set). Its
+    #    query drops the goal word: "Physician anatomy" returns doctor
+    #    listings, "anatomy fundamentals tutorial" returns lessons.
+    seen_words, free_parts = set(), []
+    for part in (context, topic):
+        words = [w for w in (part or "").split()
+                 if w.lower() not in seen_words]
+        seen_words.update(w.lower() for w in words)
+        if words:
+            free_parts.append(" ".join(words))
+    free_query = " ".join(free_parts + ["tutorial"]).strip()
+    hits = await _ddg_search(client, free_query, max_results=8)
+    # Fallback results are noisier: a hit must mention the DAY topic
+    # itself, not only the week word ("kitchen ideas" is not a knife
+    # skills lesson). Fewer related links beat wrong ones.
+    topic_words = _topic_words(topic)
+    if topic_words:
+        hits = [h for h in hits if _result_relevant(h, topic_words)]
+    return _pick(hits, keywords)
 
 async def tavily_chat_search(conn, query: str):
     """Live web data for a CHAT answer (not just roadmap links).
 
-    Returns {"answer": str, "results": [{title, url, content}, ...]}
-    with only data Tavily actually returned, or None when no key is
-    configured / search fails / nothing came back — the caller then
-    falls back to the model's own answer (and never guesses live
-    facts). When the top snippets are too thin to answer from, the
-    top pages are pulled through Tavily Extract for real page text.
+    Strict order, one source per answer (no clash): Tavily first when
+    a key is configured; only on no-key / failure / quota-exhausted /
+    empty results does the key-free DuckDuckGo fallback run. Returns
+    {"answer": str, "results": [{title, url, content}, ...]} with
+    only data a search actually returned, or None when every source
+    failed — the caller then falls back to the model's own answer
+    (and never guesses live facts). Thin Tavily snippets are pulled
+    through Tavily Extract for real page text.
     """
     import time
 
-    key = tavily_key(conn)
     q = re.sub(r"\s+", " ", (query or "").strip())
-    if not key or not q:
+    if not q or not live_search_enabled(conn):
         return None
     cache_key = _norm_topic(q)
     hit = _CHAT_CACHE.get(cache_key)
     if hit and time.time() - hit[0] < _CHAT_CACHE_TTL:
         return hit[1]
-    news = bool(re.search(r"\b(news|latest|today|breaking|current|aaj|taaza|khabar|khabrain)\b", q, re.I))
-    try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(TAVILY_URL, json={
-                "api_key": key,
-                "query": q,
-                "search_depth": "basic",
-                "max_results": 5,
-                "include_answer": True,
-                "topic": "news" if news else "general",
-            }, timeout=_TIMEOUT)
-            resp.raise_for_status()
-            payload = resp.json()
-            results = []
-            for r in payload.get("results") or []:
-                url = (r.get("url") or "").strip()
-                if not url.startswith("http"):
-                    continue
-                results.append({
-                    "title": (r.get("title") or "").strip(),
-                    "url": url,
-                    "content": re.sub(r"\s+", " ",
-                                      (r.get("content") or "").strip())[:600],
-                })
-            if not results and not (payload.get("answer") or "").strip():
-                return None
-            # Thin snippets -> extract real page text from the top pages
-            # so the model answers from data, not from a headline.
-            thin = [r for r in results[:2] if len(r["content"]) < 200]
-            if thin:
-                try:
-                    ex = await client.post(TAVILY_EXTRACT_URL, json={
-                        "api_key": key,
-                        "urls": [r["url"] for r in thin],
-                    }, timeout=_TIMEOUT)
-                    ex.raise_for_status()
-                    by_url = {r["url"]: r for r in results}
-                    for item in ex.json().get("results") or []:
-                        target = by_url.get((item.get("url") or "").strip())
-                        raw = re.sub(r"\s+", " ",
-                                     (item.get("raw_content") or "").strip())
-                        if target is not None and len(raw) > len(target["content"]):
-                            target["content"] = raw[:1200]
-                except Exception:
-                    pass  # snippets alone still answer most questions
-    except Exception:
-        return None
-    out = {"answer": (payload.get("answer") or "").strip(),
-           "results": results}
-    _CHAT_CACHE[cache_key] = (time.time(), out)
+    key = tavily_key(conn)
+    out = None
+    if key:
+        news = bool(re.search(
+            r"\b(news|latest|today|breaking|current|aaj|taaza|khabar|khabrain)\b",
+            q, re.I))
+        try:
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(TAVILY_URL, json={
+                    "api_key": key,
+                    "query": q,
+                    "search_depth": "basic",
+                    "max_results": 5,
+                    "include_answer": True,
+                    "topic": "news" if news else "general",
+                }, timeout=_TIMEOUT)
+                resp.raise_for_status()
+                payload = resp.json()
+                results = []
+                for r in payload.get("results") or []:
+                    url = (r.get("url") or "").strip()
+                    if not url.startswith("http"):
+                        continue
+                    results.append({
+                        "title": (r.get("title") or "").strip(),
+                        "url": url,
+                        "content": re.sub(
+                            r"\s+", " ",
+                            (r.get("content") or "").strip())[:600],
+                    })
+                if results or (payload.get("answer") or "").strip():
+                    # Thin snippets -> extract real page text from the
+                    # top pages so the model answers from data, not
+                    # from a headline.
+                    thin = [r for r in results[:2]
+                            if len(r["content"]) < 200]
+                    if thin:
+                        try:
+                            ex = await client.post(TAVILY_EXTRACT_URL, json={
+                                "api_key": key,
+                                "urls": [r["url"] for r in thin],
+                            }, timeout=_TIMEOUT)
+                            ex.raise_for_status()
+                            by_url = {r["url"]: r for r in results}
+                            for item in ex.json().get("results") or []:
+                                target = by_url.get(
+                                    (item.get("url") or "").strip())
+                                raw = re.sub(
+                                    r"\s+", " ",
+                                    (item.get("raw_content") or "").strip())
+                                if target is not None and \
+                                        len(raw) > len(target["content"]):
+                                    target["content"] = raw[:1200]
+                        except Exception:
+                            pass  # snippets alone still answer most
+                    out = {"answer": (payload.get("answer") or "").strip(),
+                           "results": results}
+        except Exception:
+            out = None  # quota/failure -> key-free fallback below
+    if out is None:
+        # Key-free DuckDuckGo fallback: no key, nothing to set, the
+        # user never sees the switch and the website never stops.
+        try:
+            async with httpx.AsyncClient() as client:
+                hits = await _ddg_search(client, q, max_results=5)
+            if hits:
+                out = {"answer": "", "results": [
+                    {"title": h["title"], "url": h["url"],
+                     "content": h["content"][:600]} for h in hits]}
+        except Exception:
+            out = None
+    if out is not None:
+        _CHAT_CACHE[cache_key] = (time.time(), out)
     return out
 
 
@@ -457,9 +660,11 @@ async def enrich_roadmap_links(conn, data: dict, goal: str = "") -> dict:
         return data
     goal = goal or data.get("goal") or data.get("title") or ""
     clean_roadmap_links(data, goal)
-    key = tavily_key(conn)
-    if not key:
+    if not live_search_enabled(conn):
         return await _drop_dead_links(data)
+    # No Tavily key is fine: _search_one then goes straight to the
+    # key-free DuckDuckGo fallback, so links stay live either way.
+    key = tavily_key(conn)
     days = []  # (day dict, week title)
     for m in data.get("months", []) or []:
         for w in m.get("weeks", []) or []:

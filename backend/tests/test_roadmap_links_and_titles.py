@@ -99,7 +99,11 @@ def test_clean_removes_wrong_and_dead_shape_links():
 
 
 def test_enrich_without_key_drops_dead_links():
+    # No Tavily key -> key-free fallback runs; mock it empty here so
+    # this test stays about dead-link dropping, not live search.
     search.tavily_key = lambda conn: ""
+    search._ddg_search = lambda client, q, max_results=8: \
+        asyncio.sleep(0, result=[])
     data = {"goal": "Physician", "months": [{"weeks": [
         {"week": 1, "title": "Anatomy", "days": [
             {"day": 1, "title": "Anatomy fundamentals", "learn": [],
