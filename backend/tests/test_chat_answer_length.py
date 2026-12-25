@@ -1,4 +1,4 @@
-"""Answer length/format tuning (Muhammad, 2026-12-25).
+"""Answer length/format tuning .
 
 - Short question -> short answer (1-2 sentences), detail asked ->
   detailed answer, everything else one short paragraph.

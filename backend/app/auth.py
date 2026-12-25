@@ -23,7 +23,7 @@ if not JWT_SECRET:
           "the backend environment.")
 JWT_ALG = "HS256"
 
-# Session expiry (Muhammad's security requirement, 2026-12-25): nobody
+# Session expiry (security requirement): nobody
 # stays logged in forever. A token dies after an IDLE window with no
 # activity (the frontend refreshes it while the person is actively
 # using the site — see POST /api/auth/refresh), and never lives past an

@@ -681,7 +681,7 @@ def _search_query(msg, profile):
 
 
 # ---- answer length / format tuning -----------------------------------------
-# Muhammad's rule (2026-12-25): the answer must match what was asked.
+# Rule: the answer must match what was asked.
 # A short question gets a short answer, "explain in detail" gets a
 # proper detailed explanation, and everything else gets one clear short
 # paragraph about that thing only — never a long essay for a small

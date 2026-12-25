@@ -1,4 +1,4 @@
-"""Session-expiry tests (Muhammad's security requirement, 2026-12-25).
+"""Session-expiry tests (security requirement).
 
 Nobody stays logged in forever: admin idle 15 min / absolute 2 h, user
 idle 2 h / absolute 12 h. Activity refreshes the idle deadline only;

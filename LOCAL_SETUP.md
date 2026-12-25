@@ -1,8 +1,7 @@
 # Hunar Roadmap — Local Setup (VS Code)
 
-Complete code, commit `47cb6ed5` (fixes the phantom Roadmap page, stray
-dots, the reminder for users with no roadmap, and the reminder popup
-blocking the chat Send button).
+Complete, up-to-date code — user side, admin panel, our trained model
+(`model/hunar-lora-1.7b-v6/`) and dataset v6 (`dataset/`).
 
 ## First run
 
@@ -45,14 +44,16 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The admin panel is at /admin/login — add your
-Groq key in **Admin → Providers → Groq → paste → Save → Test** (without a
-key the chat gives canned replies; the 34-roadmap library still works).
+Open http://localhost:5173. The admin panel is at /admin/login — connect a model in
+**Admin → Providers** (our own Hunar model server, or paste an API key →
+Save → Test). Add the Tavily key in **Admin → Settings → Live Search** for
+real-time links and answers.
 
 ## What is in this version
 
-- 34 library roadmaps in the database; a missing roadmap is built new
-  (LLM) and saved to the DB for reuse.
+- The model builds each roadmap from goal + profile; it is saved to the
+  DB and served instantly for the exact same requirement. The seeded
+  library is fallback only.
 - Every roadmap day has a topic video (YouTube, no duplicates, no channel
   links) and topic-specific reading links (specific pages, not homepages).
 - Day 1 is never auto-completed; tasks and submissions persist on refresh.

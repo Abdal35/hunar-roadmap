@@ -4,7 +4,7 @@ import I from './icons';
 import ReminderPopup from './ReminderPopup';
 import { clearAuth, getToken } from '../api';
 
-// Customer Service contacts (provided by Muhammad, 2026-12-12). The values
+// Customer Service contacts . The values
 // themselves are never displayed — each row is just a tap target that opens
 // the chat/email directly.
 export const CS = {

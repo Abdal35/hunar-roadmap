@@ -1,4 +1,4 @@
-"""Security + validation tests (Muhammad's full-testing order, 2026-12-25).
+"""Security + validation tests .
 
 Covers: SQL injection on user/admin login, wrong-password lockout
 (3/2/1 tries left, 4th locks 1 hour, correct password also blocked,

@@ -13,4 +13,3 @@ screenshots/
 # Assembled from .partNN files by scripts/serve_hunar_model.py (GitHub API
 # cannot upload the 67 MB adapter in one blob; parts are in the repo)
 model/hunar-lora-1.7b-v6/adapter_model.safetensors
-model/hunar-lora-4b-v5/adapter_model.safetensors
