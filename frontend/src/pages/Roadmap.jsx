@@ -125,7 +125,7 @@ export default function Roadmap(){
     <div className={"w-full max-w-[1100px] mx-auto px-4 md:px-6 py-4 md:py-6 "+(mobileDetail?'hidden md:block':'')}>
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
-      <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Your Roadmap</h1>
+      <div className="flex-1 min-w-[150px]"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Your Roadmap</h1>
         <p className="text-xs md:text-[13px] text-[#5B6472] dark:text-slate-400 truncate">{[roadmap.title, roadmap.duration, total+' days', roadmap.level].filter(Boolean).join(' · ')}</p></div>
       <div className="flex items-center gap-2 shrink-0"><div className="w-24 md:w-40 h-[7px] rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden"><i className="block h-full bg-[#7C3AED]" style={{width:pct+'%'}}/></div><span className="text-xs md:text-sm font-bold whitespace-nowrap">{pct}% · {doneCount}/{total}</span></div>
       <button onClick={()=>toggleDay(currentDay)} className="shrink-0 bg-[#7C3AED] text-white text-[13px] font-bold px-4 py-2 rounded-full">Continue Day {currentDay} →</button>

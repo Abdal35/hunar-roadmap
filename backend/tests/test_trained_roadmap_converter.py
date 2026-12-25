@@ -62,9 +62,20 @@ def test_every_day_complete_and_distinct():
     assert len(set(titles)) == len(titles)
     for d in days:
         assert d["learn"] and d["assignment"]
-        # Product Manager is in no curated pool field: no wrong-field
-        # pool video/links (Tavily fills real ones when configured).
-        assert not d.get("video") and not d.get("links")
+    # Product Manager is in no curated pool field: only genuinely
+    # topic-matched pool entries may appear (the Analytics day), never
+    # wrong-field HTML/Python/React pool content. Tavily fills the
+    # rest when configured.
+    from app.search import clean_roadmap_links
+    clean_roadmap_links(rm)
+    for d in _days(rm):
+        labels = [l["label"] for l in d.get("links") or []]
+        if d.get("video"):
+            labels.append(d["video"]["title"])
+        for label in labels:
+            low = label.lower()
+            assert not any(w in low for w in
+                           ("html", "css", "python", "react", "pandas")), label
     assert days[-1]["assignment"] == SAMPLE["final_project"]
 
 

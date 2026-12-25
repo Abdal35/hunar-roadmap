@@ -187,7 +187,7 @@ _FIELD_VIDEO_POOLS = {
         {'title': 'CSS Crash Course Tutorial', 'source': 'freeCodeCamp.org', 'duration': '~25 min', 'url': 'https://www.youtube.com/watch?v=r1xBCi5SOjw'},
         {'title': 'Flexbox CSS In 20 Minutes', 'source': 'Traversy Media', 'duration': '~20 min', 'url': 'https://www.youtube.com/watch?v=JJSoEo8JSnc'},
         {'title': 'CSS Grid Layout Crash Course', 'source': 'Traversy Media', 'duration': '~40 min', 'url': 'https://www.youtube.com/watch?v=jV8B24rSN5o'},
-        {'title': 'Build A Responsive Grid CSS Website', 'source': 'Traversy Media', 'duration': '~50 min', 'url': 'https://www.youtube.com/watch?v=moBhzSC455oQ'},
+        {'title': 'Build A Responsive Grid CSS Website', 'source': 'Traversy Media', 'duration': '~50 min', 'url': 'https://www.youtube.com/watch?v=moBhzSC455o'},
         {'title': 'Responsive Web Design', 'source': 'Kevin Powell', 'duration': '~1 hr', 'url': 'https://www.youtube.com/watch?v=srvUrASNj0s'},
         {'title': 'A practical guide to responsive web design', 'source': 'Kevin Powell', 'duration': '~25 min', 'url': 'https://www.youtube.com/watch?v=x4u1yp3Msao'},
         {'title': 'Getting Started with Grid', 'source': 'Kevin Powell', 'duration': '~20 min', 'url': 'https://www.youtube.com/watch?v=rg7Fvvl3taU'},
@@ -475,7 +475,7 @@ _FIELD_VIDEO_POOLS = {
         {'title': 'CSS Crash Course Tutorial', 'source': 'freeCodeCamp.org', 'duration': '~25 min', 'url': 'https://www.youtube.com/watch?v=r1xBCi5SOjw'},
         {'title': 'Flexbox CSS In 20 Minutes', 'source': 'Traversy Media', 'duration': '~20 min', 'url': 'https://www.youtube.com/watch?v=JJSoEo8JSnc'},
         {'title': 'CSS Grid Layout Crash Course', 'source': 'Traversy Media', 'duration': '~40 min', 'url': 'https://www.youtube.com/watch?v=jV8B24rSN5o'},
-        {'title': 'Build A Responsive Grid CSS Website', 'source': 'Traversy Media', 'duration': '~50 min', 'url': 'https://www.youtube.com/watch?v=moBhzSC455oQ'},
+        {'title': 'Build A Responsive Grid CSS Website', 'source': 'Traversy Media', 'duration': '~50 min', 'url': 'https://www.youtube.com/watch?v=moBhzSC455o'},
         {'title': 'Responsive Web Design', 'source': 'Kevin Powell', 'duration': '~1 hr', 'url': 'https://www.youtube.com/watch?v=srvUrASNj0s'},
         {'title': 'A practical guide to responsive web design', 'source': 'Kevin Powell', 'duration': '~25 min', 'url': 'https://www.youtube.com/watch?v=x4u1yp3Msao'},
         {'title': 'Getting Started with Grid', 'source': 'Kevin Powell', 'duration': '~20 min', 'url': 'https://www.youtube.com/watch?v=rg7Fvvl3taU'},
@@ -1300,19 +1300,166 @@ _FIELD_LINK_POOLS = {
 }
 
 
-def links_for_day(goal: str, absolute_day: int) -> list:
-    """The 2 reading links for one day: 2 consecutive entries of the
-    field's pool, rotating by day, so the day's links differ, no two days
-    in the same week share a link, and repeats only start once the whole
-    pool has been used. Returns fresh copies."""
+# ---- topic-matched pool selection -------------------------------------------
+# Pool links/videos used to rotate by day number alone, so a Git day could
+# carry a React video (relabelled with the day's topic!) and MDN CSS links.
+# Selection is now by keyword overlap with the DAY's topic: only entries
+# that actually mention the topic are used, the real title is kept, and a
+# topic with no matching pool entry gets none (Tavily live search fills
+# real topic links when configured) — fewer related links beat wrong ones.
+_POOL_STOPWORDS = {
+    "what", "is", "are", "the", "a", "an", "and", "or", "of", "to", "for",
+    "in", "on", "with", "your", "you", "introduction", "intro", "basics",
+    "basic", "fundamentals", "overview", "getting", "started", "guide",
+    "complete", "course", "learn", "learning", "become", "becoming",
+    "foundations", "foundation", "core", "concepts", "tools", "setup",
+    "hands", "practice", "intermediate", "skills", "skill", "real",
+    "projects", "project", "advanced", "topics", "topic", "portfolio",
+    "review", "deep", "dive", "best", "practices", "capstone", "final",
+    "key", "terms", "worked", "examples", "example", "common", "mistakes",
+    "avoid", "exercise", "world", "step", "drills", "mini", "recap",
+    "techniques", "case", "study", "piece", "self", "test", "part",
+    "developer", "engineer", "designer", "manager", "works", "refresh",
+    "preparation", "human", "first", "build", "building", "using", "use",
+    "how", "why", "when", "where", "from", "into", "about", "more", "full",
+}
+# Words too generic to prove a pool entry belongs on a non-pool roadmap:
+# a Physician day mentioning "data" must not pull SQL links.
+_POOL_GENERIC = {"data", "web", "online", "digital", "design", "development",
+                 "management", "technology", "computer", "software",
+                 "method", "methods", "system", "systems", "process",
+                 "type", "types", "structure", "structures", "function",
+                 "functions", "class", "classes", "object", "objects",
+                 "event", "events", "form", "forms", "page", "pages",
+                 "site", "app", "application", "service", "services",
+                 "introduction", "tutorial", "tutorials", "lesson",
+                 "lessons", "chapter", "unit", "module", "modules",
+                 "user", "users", "customer", "customers", "people",
+                 # "Component Building" (frontend) must not pull the
+                 # Principal Component Analysis video (2026-12-25).
+                 "component", "components"}
+
+
+def _stem(word: str) -> str:
+    w = (word or "").lower().strip(".")
+    w = w.replace("isation", "ization").replace("ise", "ize")
+    for suffix in ("ing", "edly", "ed", "es", "s"):
+        if len(w) > 4 and w.endswith(suffix):
+            return w[: -len(suffix)]
+    return w
+
+
+def _topic_words(text: str) -> set:
+    words = set()
+    for w in re.findall(r"[a-z][a-z0-9+#.]*", (text or "").lower()):
+        w = w.strip(".")
+        if len(w) > 2 and w not in _POOL_STOPWORDS:
+            words.add(_stem(w))
+    return words
+
+
+_TOPIC_SYNONYMS = {
+    "dart": ("flutter",), "security": ("hacking", "ethical"),
+    "seo": ("marketing",), "javascript": ("js",), "js": ("javascript",),
+    "typescript": ("ts",), "kubernetes": ("k8s",),
+    "visualisation": ("visualization",), "visualization": ("visualisation",),
+    "cpp": ("c++",), "golang": ("go",),
+}
+_ENTRY_WORDS_CACHE = {}
+
+
+def _ranked_pool(pool, topic: str, require_specific=True):
+    """Pool entries that mention the topic, best overlap first. Only
+    specific topic words count — a generic word ("data", "methods",
+    "web") never proves an entry belongs on this day."""
+    words = _topic_words(topic)
+    if require_specific:
+        words -= {_stem(w) for w in _POOL_GENERIC}
+    # A few topic synonyms so a Dart day can use the Flutter pool video
+    # and a Security day the ethical-hacking one.
+    for word, synonyms in _TOPIC_SYNONYMS.items():
+        if _stem(word) in words:
+            words.update(_stem(w) for w in synonyms)
+    if not words:
+        return []
+    ranked = []
+    for i, entry in enumerate(pool):
+        entry_words = _ENTRY_WORDS_CACHE.get(id(entry))
+        if entry_words is None:
+            text = " ".join(str(entry.get(k) or "")
+                            for k in ("title", "label", "source", "url"))
+            entry_words = {_stem(w) for w in
+                           re.findall(r"[a-z][a-z0-9+#.]*", text.lower())}
+            # URL slug filler (user_guide, docs, reference, ...) must
+            # not count as a topic match.
+            entry_words -= {"user", "guide", "docs", "doc", "org", "com",
+                            "index", "reference", "api", "learn",
+                            "tutorial", "introduction", "www", "watch",
+                            "en", "us", "stable", "latest", "current"}
+            _ENTRY_WORDS_CACHE[id(entry)] = entry_words
+        score = len(words & entry_words)
+        if score:
+            ranked.append((score, i, entry))
+    ranked.sort(key=lambda x: (-x[0], x[1]))
+    return ranked
+
+
+def _ranked_all_pools(pools, topic: str, field):
+    """Topic-matched entries from every pool (a Web Developer's
+    JavaScript day needs the JavaScript pool, a Data day may need the
+    Python pool), with the goal's own field preferred on ties. A
+    Physician/Chef topic matches nothing and gets nothing."""
+    ranked = []
+    for key, pool in pools.items():
+        if key == "default":
+            continue
+        bonus = 2 if key == field else 0
+        ranked += [(score * 10 + bonus, i, entry)
+                   for score, i, entry in _ranked_pool(pool, topic)]
+    ranked.sort(key=lambda x: (-x[0], x[1]))
+    return ranked
+
+
+def _pick_ranked(ranked, count, absolute_day, used=None):
+    """Pick `count` entries, rotating within the best-scoring group by
+    day so neighbouring days on the same topic do not all get the same
+    video/link."""
+    if not ranked:
+        return []
+    best_score = ranked[0][0]
+    best = [e for score, _, e in ranked if score == best_score]
+    rest = [e for score, _, e in ranked if score != best_score]
+    start = (max(1, absolute_day) - 1) % len(best)
+    ordered = best[start:] + best[:start] + rest
+    picked, seen = [], set(used or ())
+    for entry in ordered:
+        url = entry.get("url")
+        if url in seen:
+            continue
+        seen.add(url)
+        picked.append(entry)
+        if len(picked) >= count:
+            break
+    if used is not None:
+        used.update(e.get("url") for e in picked)
+    return picked
+
+
+def links_for_day(goal: str, absolute_day: int, topic: str = "", used=None) -> list:
+    """The reading links for one day, matched to the day's topic.
+    Returns fresh copies; [] when no pool entry is actually about the
+    topic (never another field's links)."""
     import copy
     field = _field_key(goal)
-    if field is None:
-        return []  # unknown field: no pool links, never another field's
-    pool = _FIELD_LINK_POOLS[field]
-    start = (2 * (absolute_day - 1)) % len(pool)
-    return [copy.deepcopy(pool[start]),
-            copy.deepcopy(pool[(start + 1) % len(pool)])]
+    if not topic:
+        if field is None:
+            return []
+        pool = _FIELD_LINK_POOLS[field]
+        start = (2 * (absolute_day - 1)) % len(pool)
+        return [copy.deepcopy(pool[start]),
+                copy.deepcopy(pool[(start + 1) % len(pool)])]
+    ranked = _ranked_all_pools(_FIELD_LINK_POOLS, topic, field)
+    return [copy.deepcopy(e) for e in _pick_ranked(ranked, 2, absolute_day, used)]
 
 _FIELD_KEYWORDS = {
     "web": ("web", "html", "css", "frontend", "full stack", "full-stack"),
@@ -1335,16 +1482,20 @@ def _field_key(goal: str):
     return None
 
 
-def video_for_day(goal: str, absolute_day: int) -> dict:
-    """The video for one day: picked from the field's pool by absolute day
-    number, so no two days in the same week share a video. Returns a fresh
-    copy. The title is made topic-specific by the caller."""
+def video_for_day(goal: str, absolute_day: int, topic: str = "", used=None) -> dict:
+    """The video for one day, matched to the day's topic, with its REAL
+    title (never relabelled with the day's topic). Returns a fresh copy,
+    or None when no pool video is actually about the topic."""
     import copy
     field = _field_key(goal)
-    if field is None:
-        return None  # unknown field: no pool video, never another field's
-    pool = _FIELD_VIDEO_POOLS[field]
-    return copy.deepcopy(pool[(absolute_day - 1) % len(pool)])
+    if not topic:
+        if field is None:
+            return None
+        pool = _FIELD_VIDEO_POOLS[field]
+        return copy.deepcopy(pool[(absolute_day - 1) % len(pool)])
+    ranked = _ranked_all_pools(_FIELD_VIDEO_POOLS, topic, field)
+    picked = _pick_ranked(ranked, 1, absolute_day, used)
+    return copy.deepcopy(picked[0]) if picked else None
 
 
 # Specific day topics per field, in learning order. Each day of a roadmap
@@ -1432,28 +1583,57 @@ _TOPIC_STOPWORDS = {
     "what", "is", "are", "the", "a", "an", "and", "or", "of", "to", "for",
     "in", "on", "with", "your", "you", "introduction", "intro", "basics",
     "basic", "fundamentals", "overview", "getting", "started", "guide",
-    "complete", "course", "learn", "learning", "become", "becoming",
+    "complete", "course", "learn", "become", "becoming",
     "foundations", "foundation", "core", "concepts", "tools", "setup",
-    "hands-on", "practice", "intermediate", "skills", "real", "projects",
-    "project", "advanced", "topics", "portfolio", "review", "deep",
-    "dive", "best", "practices", "capstone", "final",
+    "hands-on", "practice", "intermediate", "real",
+    "advanced", "topics", "best", "practices", "as", "by", "into",
+    # Role/generic words are not a topic: "Machine Learning Engineer"
+    # is about machine learning, "How the Web Works" about the web —
+    # the old longest-word pick produced "Engineer fundamentals" and
+    # "Works fundamentals" day titles.
+    "developer", "engineer", "designer", "manager", "analyst",
+    "scientist", "works", "refresh", "preparation", "human", "first",
+    "using", "connecting", "modern", "essential", "essentials",
+    "how", "why", "when", "where",
 }
 
 
-def topic_keyword(name: str) -> str:
-    """The one most distinctive word of a module/week name, used to
-    name a day's own topic WITHOUT repeating the whole week heading
-    inside the day title ("What is HTML" -> day "HTML fundamentals",
-    never "What is HTML: core concepts")."""
-    words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9+#.]*", name or "")
-             if w.lower() not in _TOPIC_STOPWORDS]
+def _distinctive_words(name: str):
+    return [w for w in re.findall(r"[A-Za-z][A-Za-z0-9+#./]*", name or "")
+            if w.lower().strip(".") not in _TOPIC_STOPWORDS
+            and len(w.strip(".")) > 1]
+
+
+def topic_phrase(name: str) -> str:
+    """The topic phrase of a module/week name: its first two distinctive
+    words, used to name a day's own topic WITHOUT repeating the whole
+    week heading inside the day title ("What is HTML" -> "HTML",
+    "Knife Skills and Safety" -> "Knife Skills", "Machine Learning
+    Basics" -> "Machine Learning"). When the phrase would BE the whole
+    heading ("Machine Learning" week), only the first word is used so
+    the day title never contains the week heading."""
+    words = _distinctive_words(name)
     if not words:
         words = re.findall(r"[A-Za-z][A-Za-z0-9+#.]*", name or "") or ["Topic"]
-    k = max(words, key=len)
-    return k if k.isupper() else k[0].upper() + k[1:]
+    # Two-word topic headings stay whole ("Data Cleaning" days are
+    # "Data Cleaning fundamentals", never just "Data fundamentals");
+    # the full week heading with its qualifiers ("Data Cleaning
+    # Basics", "What is HTML") is still never repeated in a day title.
+    phrase_words = words[:2]
+    out = []
+    for w in phrase_words:
+        w = w.strip(".")
+        out.append(w if w.isupper() or "/" in w
+                   else w[0].upper() + w[1:])
+    return " ".join(out)
 
 
-# A day's own topic, phrased around the module keyword only.
+def topic_keyword(name: str) -> str:
+    """Back-compat single-word form of topic_phrase."""
+    return topic_phrase(name).split()[0]
+
+
+# A day's own topic, phrased around the module topic phrase only.
 _DAY_TOPIC_PATTERNS = [
     "{k} fundamentals", "Key terms in {k}", "{k} in practice",
     "Worked examples in {k}", "Common {kl} mistakes to avoid",
@@ -1464,61 +1644,165 @@ _DAY_TOPIC_PATTERNS = [
 ]
 
 
+def _lower_phrase(phrase: str) -> str:
+    words = phrase.split()
+    # Keep acronyms/brands intact: JavaScript, APIs, HTML — never
+    # "javaScript" / "aPIs" in a day title.
+    return " ".join(
+        w if (w.isupper() or any(c.isupper() for c in w[1:]))
+        else w[0].lower() + w[1:] for w in words)
+
+
 def day_topic_title(module_name: str, index: int) -> str:
-    k = topic_keyword(module_name)
+    k = topic_phrase(module_name)
     pat = _DAY_TOPIC_PATTERNS[index % len(_DAY_TOPIC_PATTERNS)]
     cycle = index // len(_DAY_TOPIC_PATTERNS)
-    title = pat.format(k=k, kl=k.lower())
+    title = pat.format(k=k, kl=_lower_phrase(k))
     if cycle:
         title += f" (part {cycle + 1})"
     return title
 
 
+def clean_day_title(title: str, week_title: str, index: int = 0) -> str:
+    """A day title must be that day's own topic only — never the week
+    heading repeated inside it, at the start, middle or end
+    ("What is HTML: core concepts", "Core concepts — What is HTML").
+    Keeps the day's own remainder when there is one."""
+    t = re.sub(r"\s+", " ", (title or "").strip())
+    wt = re.sub(r"\s+", " ", (week_title or "").strip())
+    if not t:
+        return day_topic_title(wt, index) if wt else "Practice"
+    # A single-word week heading inside a day title is just the topic
+    # word ("Common joins mistakes to avoid" in a Joins week) — only a
+    # repeated multi-word heading, an exact copy, or a heading prefix
+    # with a separator is the old repetition bug.
+    repeated = bool(wt) and (
+        t.lower() == wt.lower()
+        or re.match(re.escape(wt) + r"\s*[:—\-–|,]", t, re.I)
+        or (len(wt.split()) >= 2 and wt.lower() in t.lower()))
+    if repeated:
+        rest = re.sub(re.escape(wt), "", t, flags=re.I)
+        rest = rest.strip(" :—-–|,.").strip()
+        rest = re.sub(r"\s+", " ", rest)
+        # A generic remainder ("Key terms in", "Step by step",
+        # "In practice") is a broken fragment, not a day topic —
+        # the original title naming the topic is the proper day
+        # title (verified on a model Chef roadmap 2026-12-25:
+        # "Key terms in Knife Skills" became "Key terms in").
+        generic_rest = rest.lower() in (
+            "core concepts", "key ideas", "fundamentals", "basics",
+            "introduction", "overview", "step by step",
+            "practice drills", "mini project", "review and recap",
+            "advanced techniques", "case study", "portfolio piece",
+            "in practice", "worked examples in", "key terms in",
+            "common mistakes to avoid", "hands-on exercise",
+            "real-world examples", "drills", "self-test")
+        dangling = rest.lower().rsplit(" ", 1)[-1] in (
+            "in", "of", "for", "to", "with", "on") if rest else True
+        if generic_rest or dangling:
+            # Heading prefix with a separator ("What is HTML: core
+            # concepts") is the repetition bug; a plain topic mention
+            # ("Key terms in Knife Skills") is a proper day title.
+            if t.lower() == wt.lower() or re.match(
+                    re.escape(wt) + r"\s*[:—\-–|,]", t, re.I) or re.search(
+                    r"[:—\-–|,]\s*" + re.escape(wt) + r"$", t, re.I):
+                return day_topic_title(wt, index)
+            return t
+        if len(rest) >= 3:
+            return rest[0].upper() + rest[1:]
+        return day_topic_title(wt, index)
+    return t
+
+
+_GENERIC_WEEK_WORDS = ("foundations", "core concepts", "tools & setup",
+                       "hands-on practice", "intermediate skills",
+                       "real projects", "advanced topics",
+                       "portfolio & review", "deep dive", "best practices",
+                       "capstone project", "final review")
+
+
+def _is_generic_week_topic(goal: str, week_topic: str) -> bool:
+    """Template/customise week headings ("Web Developer foundations",
+    "Data Analyst deep dive") name a phase, not a topic — the field
+    progression supplies the specific day topics for those."""
+    wt = (week_topic or "").strip().lower()
+    goal_l = (goal or "").strip().lower()
+    if goal_l and wt.startswith(goal_l) and any(
+            wt.endswith(w) for w in _GENERIC_WEEK_WORDS):
+        return True
+    goal_words = {w.lower() for w in _distinctive_words(goal or "")}
+    week_words = {w.lower() for w in _distinctive_words(week_topic or "")}
+    return bool(week_words) and week_words == goal_words
+
+
 def day_topic_for(goal: str, absolute_day: int, week_topic: str) -> str:
-    """The specific heading for one day. Known fields use their hand-written
-    progression (in learning order); anything else falls back to the week
-    topic plus a varied day angle, so headings are still unique per day."""
+    """The specific heading for one day.
+
+    Known fields have a hand-written progression, but it is only used
+    when it actually belongs to this week: it used to run by absolute
+    day alone, so a Data Scientist "Machine Learning Basics" week had
+    Excel days and a Frontend "JavaScript Basics" week had Git days.
+    When the progression does not match the week heading, the day
+    title is built from the week topic itself — always related."""
     topics = _FIELD_DAY_TOPICS.get(_field_key(goal))
+    day_of_week = (absolute_day - 1) % 7
     if topics:
         idx = absolute_day - 1
-        if idx < len(topics):
-            return topics[idx]
-        # Longer than the list: cycle with a suffix that names the cycle,
-        # so a title never repeats even across a 12-week roadmap.
-        cycle = idx // len(topics)
-        base = topics[idx % len(topics)]
-        suffix = {1: " — advanced", 2: " — in depth", 3: " — mastery"}.get(
-            cycle, f" — part {cycle + 1}")
-        return f"{base}{suffix}"
-    # Generic fallback: the day's own topic around the week topic's
-    # keyword — the week heading itself is never repeated inside the
-    # day title. The angle shifts with the absolute day so headings
-    # stay unique.
-    return day_topic_title(week_topic, absolute_day - 1)
+        if _is_generic_week_topic(goal, week_topic):
+            use_progression = True
+        else:
+            week_start = idx - day_of_week
+            block = [topics[(week_start + i) % len(topics)]
+                     for i in range(7)]
+            week_words = {_stem(w) for w in _topic_words(week_topic)}
+            goal_words = {_stem(w) for w in _topic_words(goal)}
+            shared = []
+            for title in block:
+                shared += list(week_words & _topic_words(title))
+            # Aligned when the week's own (non-goal) topic shows up in
+            # the progression block, or it shows up repeatedly.
+            use_progression = bool(
+                [w for w in shared if w not in goal_words]
+                or len(shared) >= 3)
+        if use_progression:
+            if idx < len(topics):
+                return topics[idx]
+            cycle = idx // len(topics)
+            base = topics[idx % len(topics)]
+            suffix = {1: " — advanced", 2: " — in depth",
+                      3: " — mastery"}.get(cycle, f" — part {cycle + 1}")
+            return f"{base}{suffix}"
+        return day_topic_title(week_topic, day_of_week)
+    # Unknown field: the day's own topic around the week topic phrase.
+    # Generic template weeks repeat the same phrase every week, so the
+    # angle shifts with the absolute day to stay unique; a specific
+    # week topic restarts the angles each week (no "(part 2)" on the
+    # first day of a brand-new topic).
+    index = (absolute_day - 1 if _is_generic_week_topic(goal, week_topic)
+             else day_of_week)
+    return day_topic_title(week_topic, index)
 
 
 def distinct_day(goal: str, week_topic: str, week_no: int, absolute_day: int,
-                 resource: dict) -> dict:
+                 resource: dict, used=None) -> dict:
     """Build one complete, distinct day: a unique topic-specific heading,
-    learn points, a video matching the day's topic, reading links and an
-    assignment specific to that day's topic."""
+    learn points, a video matching the day's topic (real title kept),
+    reading links matched to the topic, and an assignment for that day."""
     topic = day_topic_for(goal, absolute_day, week_topic)
-    video = video_for_day(goal, absolute_day)
-    if video:
-        video = dict(video)
-        video["title"] = f"{topic} — {video['source']} tutorial"
+    # A generic phase heading ("Data Science tools & setup") must not
+    # pollute topic matching; a specific week topic helps it.
+    context = (topic if _is_generic_week_topic(goal, week_topic)
+               else f"{topic} {week_topic}")
     return {
         "day": absolute_day,
         "title": topic,
         "learn": [f"{topic} — what it is and why it matters",
                   f"{topic} — how it works in practice"],
-        "video": video,
-        "links": links_for_day(goal, absolute_day),
+        "video": video_for_day(goal, absolute_day, context, used),
+        "links": links_for_day(goal, absolute_day, context, used),
         "assignment": f"Practise {topic}: build a small example and save your work.",
         "detail": True,
     }
-
-
 
 def _weeks_from_duration(duration):
     # Shared parser: words/Roman Urdu/days too; 8 only when unstated.
@@ -1531,14 +1815,90 @@ def slugify(text: str) -> str:
     return s or "roadmap"
 
 
-def build_template_roadmap(goal, level="Beginner", duration="2 months"):
-    """Generic, clearly-labelled template roadmap for a goal with no library
-    match and no LLM key. EVERY day is complete: what to learn, a video,
-    reading links and an assignment — never just a title."""
-    weeks_n = _weeks_from_duration(duration)
-    goal_title = (goal or "General").strip().title()
-    res = resource_for_goal(goal)
-    topics = [
+# Related week outlines for common categories with no library roadmap and
+# no pool field. Template fallback only (clearly labelled, model builds
+# first when available) — but a Physician starter outline must still be
+# about medicine and a Chef one about cooking, never "Physician core
+# concepts / tools & setup" generic phases.
+_TEMPLATE_WEEK_TOPICS = [
+    (("physician", "doctor", "mbbs", "medical officer"), [
+        "Human Anatomy", "Human Physiology", "Biochemistry Basics",
+        "Pathology Basics", "Pharmacology Basics",
+        "Patient Assessment and Diagnosis", "Clinical Examination Skills",
+        "Internal Medicine Basics", "Medical Ethics and Communication",
+        "Emergency Care Basics", "Clinical Case Practice",
+        "Medical Career and Licensing"]),
+    (("chef", "cook", "culinary"), [
+        "Kitchen Safety and Hygiene", "Knife Skills",
+        "Ingredients and Seasoning", "Cooking Methods and Heat",
+        "Stocks Soups and Sauces", "Vegetables and Grains",
+        "Meat Poultry and Seafood", "Baking and Desserts",
+        "Menu Planning and Costing", "Plating and Presentation",
+        "Kitchen Management", "Chef Portfolio and Career"]),
+    (("nurse", "nursing"), [
+        "Human Anatomy for Nurses", "Patient Care Basics",
+        "Vital Signs and Assessment", "Infection Control and Hygiene",
+        "Medication Administration", "Wound Care Basics",
+        "Medical Surgical Nursing", "Emergency Nursing Basics",
+        "Patient Communication", "Clinical Practice Skills",
+        "Nursing Ethics and Law", "Nursing Career and Licensing"]),
+    (("teacher", "teaching"), [
+        "Teaching Foundations", "Child Psychology Basics",
+        "Lesson Planning", "Classroom Management",
+        "Teaching Methods and Activities", "Assessment and Feedback",
+        "Inclusive Education", "Educational Technology",
+        "Subject Teaching Practice", "Parent Communication",
+        "Teacher Portfolio", "Teaching Career and Interviews"]),
+    (("lawyer", "advocate", "attorney"), [
+        "Legal System Basics", "Constitutional Law Basics",
+        "Contract Law", "Criminal Law Basics", "Civil Law and Procedure",
+        "Legal Research and Writing", "Evidence Law Basics",
+        "Courtroom Skills", "Client Interviewing",
+        "Legal Ethics", "Case Practice", "Law Career and Licensing"]),
+    (("electrician", "electrical technician"), [
+        "Electrical Safety", "Voltage Current and Resistance",
+        "Electrical Tools and Wiring", "Circuits and Load Calculation",
+        "Switches Sockets and Lighting", "Motors and Generators",
+        "Earthing and Protection", "Fault Finding and Repair",
+        "House Wiring Practice", "Industrial Electrical Basics",
+        "Electrical Codes and Standards", "Electrician Career"]),
+    (("wedding planner", "event planner"), [
+        "Wedding Planning Basics", "Client Consultation and Budget",
+        "Venue Selection", "Vendors and Contracts",
+        "Wedding Design and Decor", "Catering and Menu Planning",
+        "Timeline and Coordination", "Guest Management",
+        "Photography and Entertainment", "Wedding Day Management",
+        "Wedding Business Marketing", "Planner Portfolio"]),
+    (("drone pilot", "drone operator"), [
+        "Drone Types and Parts", "Flight Safety and Regulations",
+        "Drone Controls and Takeoff", "Camera Settings for Drones",
+        "Aerial Photography Basics", "Aerial Videography Basics",
+        "Flight Planning and Weather", "Drone Maintenance and Batteries",
+        "Mapping and Survey Basics", "Client Work and Pricing",
+        "Drone Portfolio", "Drone Pilot Career"]),
+    (("pharmacist", "pharmacy"), [
+        "Pharmacy Foundations", "Human Physiology for Pharmacy",
+        "Pharmacology Basics", "Drug Dosage Calculation",
+        "Prescription Reading", "Medicine Storage and Safety",
+        "Patient Counselling", "Pharmacy Law and Ethics",
+        "Clinical Pharmacy Basics", "Pharmacy Management",
+        "Case Practice", "Pharmacist Career and Licensing"]),
+    (("accountant", "accounting"), [
+        "Accounting Foundations", "Bookkeeping Basics",
+        "Financial Statements", "Excel for Accounting",
+        "Taxation Basics", "Payroll Basics", "Auditing Basics",
+        "Cost Accounting", "Accounting Software Practice",
+        "Business Finance Basics", "Case Practice",
+        "Accountant Career and Certification"]),
+]
+
+
+def _template_week_topics(goal, goal_title):
+    g = (goal or "").lower()
+    for keywords, topics in _TEMPLATE_WEEK_TOPICS:
+        if _keyword_hit(g, keywords):
+            return list(topics)
+    return [
         f"{goal_title} foundations",
         f"{goal_title} core concepts",
         f"{goal_title} tools & setup",
@@ -1552,8 +1912,20 @@ def build_template_roadmap(goal, level="Beginner", duration="2 months"):
         f"{goal_title} capstone project",
         f"{goal_title} final review",
     ]
+
+
+def build_template_roadmap(goal, level="Beginner", duration="2 months"):
+    """Generic, clearly-labelled template roadmap for a goal with no library
+    match and no LLM key. EVERY day is complete: what to learn, a video,
+    reading links and an assignment — never just a title."""
+    weeks_n = _weeks_from_duration(duration)
+    goal_title = (goal or "General").strip().title()
+    res = resource_for_goal(goal)
+    topics = _template_week_topics(goal, goal_title)
     months = []
     day = 0
+    used_urls = set()
+    seen_titles = {}
     for wi in range(weeks_n):
         topic = topics[wi % len(topics)]
         days = []
@@ -1562,12 +1934,19 @@ def build_template_roadmap(goal, level="Beginner", duration="2 months"):
             # Every day gets its OWN specific heading, material, video and
             # assignment from distinct_day — no repeated 7-day pattern, and
             # no single video shared by every day.
-            days.append(distinct_day(goal, topic, wi + 1, day, res))
+            days.append(distinct_day(goal, topic, wi + 1, day, res, used_urls))
         week = {"week": wi + 1, "title": topic, "days": days}
         mi = wi // 4
         while len(months) <= mi:
             months.append({"title": f"Month {len(months) + 1}", "weeks": []})
         months[mi]["weeks"].append(week)
+    for m in months:
+        for w in m["weeks"]:
+            for d in w["days"]:
+                n = seen_titles.get(d["title"].lower(), 0) + 1
+                seen_titles[d["title"].lower()] = n
+                if n > 1:
+                    d["title"] = f"{d['title']} (part {n})"
     return {
         "slug": slugify(goal),
         "title": goal_title,

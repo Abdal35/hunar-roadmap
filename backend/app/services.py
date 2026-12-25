@@ -1,5 +1,7 @@
 """Shared business logic: roadmap generation/matching, today tasks, progress."""
 import copy
+import hashlib
+import json
 import re
 from datetime import date, timedelta
 
@@ -9,7 +11,7 @@ from .groq import (_weeks_from_duration, build_template_roadmap, distinct_day,
                    resource_for_goal, slugify)
 from .llm import ProviderAuthError, generate_roadmap_via_llm, llm_available
 from .duration import extract_duration, parse_duration_weeks
-from .search import clean_roadmap_links, enrich_roadmap_links, tavily_configured
+from .search import clean_roadmap_links, enrich_roadmap_links
 
 
 def normalize_goal(goal: str) -> str:
@@ -44,10 +46,32 @@ def _ml_library_matches(conn, goal: str):
     return [(row, 100)]
 
 
+_STEM_MAP = {
+    "science": "scien", "scientist": "scien", "scientific": "scien",
+    "analysis": "analy", "analyst": "analy", "analytics": "analy",
+    "development": "develop", "developer": "develop",
+    "designer": "design", "engineering": "engineer",
+    "marketer": "market", "marketing": "market",
+    "manager": "manag", "management": "manag",
+    "editor": "edit", "editing": "edit",
+    "writer": "writ", "writing": "writ",
+    "planner": "plan", "planning": "plan",
+}
+
+
+def _match_stem(word: str) -> str:
+    w = (word or "").lower()
+    if w in _STEM_MAP:
+        return _STEM_MAP[w]
+    return w[:-1] if len(w) > 3 and w.endswith("s") else w
+
+
 def find_library_matches(conn, goal: str):
     """Fuzzy match: returns a list of (row, score) for library roadmaps that
-    match the goal, best score first. Slug equality wins, then substring on
-    title/goal, then distinctive-word scoring."""
+    match the goal, best score first. Word-boundary + stem scoring only:
+    plain substring matching made "Java Developer" match JavaScript
+    ("java" inside "javascript") and "Data Science" tie with Data
+    Analyst instead of Data Scientist."""
     g = normalize_goal(goal)
     if not g:
         return []
@@ -57,28 +81,31 @@ def find_library_matches(conn, goal: str):
     for r in rows:
         if r["slug"] == slug:
             return [(r, 100)]
+    generic = {"course", "learn", "learning", "become", "becoming"}
+    goal_words = [_match_stem(w) for w in re.split(r"[^a-z0-9+#]+", g)
+                  if len(w) > 2 and w not in generic]
+    if not goal_words:
+        return []
     scored = []
     for r in rows:
-        if r["slug"] in g or g in r["slug"]:
-            scored.append((r, 50))
-    words = [w for w in re.split(r"[^a-z0-9]+", g) if len(w) > 2]
-    # Generic role words match nearly every roadmap — ignore them when scoring,
-    # otherwise "Blockchain Developer" would wrongly match "Web Developer".
-    GENERIC = {"developer", "engineer", "designer", "analyst", "scientist", "course"}
-    distinctive = [w for w in words if w not in GENERIC]
-    if distinctive:
-        for r in rows:
-            hay = f"{r['title']} {r['goal']}".lower()
-            score = sum(1 for w in distinctive if w in hay)
-            if score >= max(1, len(distinctive) // 2):
-                scored.append((r, score))
-    # Best score first; on a tie the earliest-seeded (base) roadmap wins.
+        hay_words = {_match_stem(w) for w in re.split(
+            r"[^a-z0-9+#]+", f"{r['title']} {r['goal']}".lower())
+            if len(w) > 2}
+        slug_words = {_match_stem(w) for w in r["slug"].split("-")
+                      if len(w) > 2}
+        score = sum(1 for w in goal_words if w in hay_words)
+        # The base (seeded) roadmap for a field beats a customised copy
+        # of it as the customisation base.
+        if slug_words and slug_words <= set(goal_words):
+            score += 2
+        if score >= max(1, (len(goal_words) + 1) // 2):
+            scored.append((r, score))
     seen = {}
-    for r, s in scored:
-        if r["slug"] not in seen or s > seen[r["slug"]][1]:
-            seen[r["slug"]] = (r, s)
+    for r, score in scored:
+        if r["slug"] not in seen or score > seen[r["slug"]][1]:
+            seen[r["slug"]] = (r, score)
+    # Best score first; on a tie the earliest-seeded (base) roadmap wins.
     return sorted(seen.values(), key=lambda x: -x[1])
-
 
 def find_library_match(conn, goal: str):
     """Best library match for a goal, or None."""
@@ -118,34 +145,111 @@ def _daily_minutes(value):
     return n if m.group(2).startswith("min") else n * 60
 
 
-def find_exact_roadmap(conn, goal, level, duration, time_per_day):
+def _norm_skills(skills):
+    if isinstance(skills, str):
+        skills = re.split(r",| and |&", skills)
+    return sorted({re.sub(r"\s+", " ", str(x).strip().lower())
+                   for x in (skills or []) if str(x).strip()
+                   and str(x).strip().lower() != "none"})
+
+
+def requirement_fingerprint(goal, level, duration, time_per_day,
+                            skills=None, learning_style=None) -> dict:
+    """The full requirement a roadmap was built for. A saved roadmap may
+    be reused instantly ONLY when every part matches the asking user's
+    profile — goal, level, weeks, daily time, known skills and
+    learning style. Any difference means customise/build a new one."""
+    return {
+        "goal": normalize_goal(goal),
+        "level": _norm_level(level),
+        "weeks": _weeks_of(duration),
+        "daily_minutes": _daily_minutes(time_per_day),
+        "skills": _norm_skills(skills),
+        "learning_style": (learning_style or "").strip().lower(),
+    }
+
+
+def _stamp_requirement(data: dict, profile: dict) -> dict:
+    """Record the requirement on the roadmap being saved, so a later
+    exact-match check can prove it was built for this profile."""
+    fp = requirement_fingerprint(
+        data.get("goal") or profile.get("goal"),
+        data.get("level") or profile.get("level"),
+        data.get("duration") or profile.get("duration"),
+        profile.get("time_per_day") or data.get("time_per_day"),
+        profile.get("skills"), profile.get("learning_style"))
+    data["requirement"] = fp
+    if profile.get("time_per_day"):
+        data["time_per_day"] = profile["time_per_day"]
+    data["skills"] = fp["skills"]
+    if profile.get("learning_style"):
+        data["learning_style"] = profile["learning_style"]
+    return data
+
+
+def _requirement_slug(data: dict, profile: dict, suffix: str) -> str:
+    """Readable slug that can never collide across different
+    requirements: two users with different hours/skills/style get
+    different saved copies, never an overwrite of each other's."""
+    fp = requirement_fingerprint(
+        data.get("goal") or profile.get("goal"),
+        data.get("level") or profile.get("level"),
+        data.get("duration") or profile.get("duration"),
+        profile.get("time_per_day") or data.get("time_per_day"),
+        profile.get("skills"), profile.get("learning_style"))
+    digest = hashlib.sha1(
+        json.dumps(fp, sort_keys=True).encode()).hexdigest()[:8]
+    daily_bit = (f" {profile['time_per_day']}"
+                 if profile.get("time_per_day") else "")
+    return slugify(
+        f"{data.get('goal') or profile.get('goal') or data.get('title','')} "
+        f"{data.get('level') or ''} {data.get('duration') or ''}"
+        f"{daily_bit} {suffix} {digest}")
+
+
+def find_exact_roadmap(conn, goal, level, duration, time_per_day,
+                       skills=None, learning_style=None):
     """A saved library roadmap whose requirement is EXACTLY this one:
-    same goal, same level, same weeks, same daily study time. Only
-    then may it be served instantly instead of running the model —
-    any difference means the model builds/customises a new one, so a
-    user never gets a roadmap made for someone else's requirement.
-    Saved roadmaps without a recorded daily time never exact-match."""
-    want_daily = _daily_minutes(time_per_day)
-    want_weeks = _weeks_of(duration)
-    if not goal or want_daily is None or not want_weeks:
+    same goal, level, weeks, daily study time, known skills and
+    learning style. Only then may it be served instantly instead of
+    running the model/customising — any difference builds a new copy
+    for this user, so nobody gets a roadmap made for someone else's
+    requirement. Saved roadmaps without a recorded daily time never
+    exact-match, and a legacy copy with no recorded skills/style only
+    matches a user who also has none recorded."""
+    want = requirement_fingerprint(goal, level, duration, time_per_day,
+                                   skills, learning_style)
+    if not goal or want["daily_minutes"] is None or not want["weeks"]:
         return None
     rows = conn.execute(
         "SELECT * FROM roadmaps WHERE is_library = 1").fetchall()
     for r in rows:
-        if normalize_goal(r["goal"] or "") != normalize_goal(goal):
+        if normalize_goal(r["goal"] or "") != want["goal"]:
             continue
-        if _norm_level(r["level"]) != _norm_level(level):
+        if _norm_level(r["level"]) != want["level"]:
             continue
-        if _weeks_of(r["duration"]) != want_weeks:
+        if _weeks_of(r["duration"]) != want["weeks"]:
             continue
-        if (r["total_days"] or 0) != want_weeks * 7:
+        if (r["total_days"] or 0) != want["weeks"] * 7:
             continue
         data = jloads(r["data"], {}) or {}
-        if _daily_minutes(data.get("time_per_day")) != want_daily:
+        saved = data.get("requirement") or {}
+        if _daily_minutes(data.get("time_per_day")) != want["daily_minutes"] \
+                and saved.get("daily_minutes") != want["daily_minutes"]:
+            continue
+        saved_skills = saved.get("skills")
+        if saved_skills is None:
+            saved_skills = _norm_skills(data.get("skills"))
+            if not saved_skills and want["skills"]:
+                continue  # unknown skills: cannot prove exact
+        if _norm_skills(saved_skills) != want["skills"]:
+            continue
+        saved_style = (saved.get("learning_style")
+                       or data.get("learning_style") or "").strip().lower()
+        if saved_style != want["learning_style"]:
             continue
         return r
     return None
-
 
 def _months_from_weeks(weeks):
     months = []
@@ -157,42 +261,60 @@ def _months_from_weeks(weeks):
     return months
 
 
-def _complete_days_for_topic(goal, topic, week_no, start_day, resource):
+def _complete_days_for_topic(goal, topic, week_no, start_day, resource,
+                             used=None):
     """7 complete, DISTINCT days (learn + video + links + assignment) for a
     topic — used when a customised roadmap needs extra weeks. Every day gets
     its own specific heading, material, video and assignment via distinct_day,
     so the added weeks are never the same 7 headings or the same video."""
-    return [distinct_day(goal, topic, week_no, start_day + i, resource)
+    return [distinct_day(goal, topic, week_no, start_day + i, resource, used)
             for i in range(7)]
 
 
 def customize_roadmap_for_profile(base_data: dict, profile: dict) -> dict:
-    """Customise a library roadmap to the user's profile, using the DB
-    version as the base. Adjusts the level, the duration (weeks are trimmed
-    or extended), and records the time per day and skills already known.
-    The full day content (video, links, assignment) is kept — customising
-    never drops a field. Returns the customised roadmap dict (new slug)."""
+    """Customise a saved/library roadmap to THIS user's requirement —
+    never hand it over as-is when the requirement differs. Adjusts the
+    goal/title, level and duration (weeks trimmed/extended), sizes the
+    work to the daily time, turns known-skill days into advanced
+    practice instead of re-teaching, and phrases assignments for the
+    learning style. The result is stamped with the full requirement
+    fingerprint and a collision-free slug, then saved as its own copy
+    in the database. Full day content is kept — customising never
+    drops a field."""
     data = copy.deepcopy(base_data)
     level = (profile.get("level") or data.get("level") or "Beginner").strip()
     duration = (profile.get("duration") or data.get("duration") or "2 months").strip()
+    goal = (profile.get("goal") or data.get("goal") or "").strip()
     weeks = [w for m in data.get("months", []) for w in m.get("weeks", [])]
     target_weeks = _weeks_from_duration(duration)
     base_title = data.get("title", "")
-    resource = resource_for_goal(data.get("goal") or base_title)
+    resource = resource_for_goal(goal or base_title)
+    used_urls = set()
+    for w in weeks:
+        for d in w.get("days", []):
+            if (d.get("video") or {}).get("url"):
+                used_urls.add(d["video"]["url"])
+            for l in d.get("links") or []:
+                if l.get("url"):
+                    used_urls.add(l["url"])
 
     if target_weeks < len(weeks):
         weeks = weeks[:target_weeks]
     elif target_weeks > len(weeks):
         extra_topics = [
-            f"{base_title} deep dive", f"{base_title} real projects",
-            f"{base_title} advanced topics", f"{base_title} best practices",
-            f"{base_title} capstone project", f"{base_title} portfolio & review",
+            f"{goal or base_title} deep dive",
+            f"{goal or base_title} real projects",
+            f"{goal or base_title} advanced topics",
+            f"{goal or base_title} best practices",
+            f"{goal or base_title} capstone project",
+            f"{goal or base_title} portfolio & review",
         ]
         for i in range(len(weeks), target_weeks):
             topic = extra_topics[(i - len(weeks)) % len(extra_topics)]
             weeks.append({"week": i + 1, "title": topic,
                           "days": _complete_days_for_topic(
-                              data.get("goal") or base_title, topic, i + 1, i * 7 + 1, resource)})
+                              goal or base_title, topic, i + 1, i * 7 + 1,
+                              resource, used_urls)})
 
     # Re-number weeks and days so the roadmap stays sequential.
     day_no = 0
@@ -202,37 +324,66 @@ def customize_roadmap_for_profile(base_data: dict, profile: dict) -> dict:
             day_no += 1
             d["day"] = day_no
 
+    # --- content customisation for this profile -------------------------
+    known = _norm_skills(profile.get("skills"))
+    style = (profile.get("learning_style") or "").strip().lower()
+    daily = (profile.get("time_per_day") or "").strip()
+    for w in weeks:
+        for d in w.get("days", []):
+            title_l = (d.get("title") or "").lower()
+            learn_l = " ".join(d.get("learn") or []).lower()
+            matched = [k for k in known
+                       if re.search(r"(?<![a-z0-9])" + re.escape(k) +
+                                    r"(?![a-z0-9])", f"{title_l} {learn_l}")]
+            if matched and not any("already know" in str(x).lower()
+                                   for x in d.get("learn") or []):
+                d["learn"] = [f"You already know {matched[0]} — skip the "
+                              "basics, focus on practice and gaps"] + \
+                    list(d.get("learn") or [])
+                if d.get("assignment") and not str(
+                        d["assignment"]).startswith("Advanced practice"):
+                    d["assignment"] = f"Advanced practice: {d['assignment']}"
+            if style and d.get("assignment"):
+                prefix = None
+                if "video" in style:
+                    prefix = "Watch the video first, then: "
+                elif "read" in style:
+                    prefix = "Read the links first, then: "
+                elif "hands" in style or "project" in style:
+                    prefix = "Hands-on: "
+                if prefix and not str(d["assignment"]).startswith(prefix):
+                    d["assignment"] = prefix + str(d["assignment"])
+            if daily:
+                d["study_time"] = daily
+
     data["months"] = _months_from_weeks(weeks)
+    if goal:
+        data["goal"] = goal
+        # The roadmap is for the asking user's goal, not the base
+        # copy's title ("Data Science" customised from the Data
+        # Scientist base is titled Data Science).
+        if normalize_goal(goal) != normalize_goal(base_title):
+            data["title"] = goal.strip().title() \
+                if goal.islower() or goal.isupper() else goal
     data["level"] = level
     data["duration"] = duration
     data["total_days"] = target_weeks * 7
     data["template"] = False
-    if profile.get("time_per_day"):
-        # Recorded so an exact-requirement request later (same goal,
-        # level, weeks AND daily time) can reuse this copy instantly,
-        # and a different daily time never overwrites it.
-        data["time_per_day"] = profile["time_per_day"]
-    daily_bit = f" {profile['time_per_day']}" if profile.get("time_per_day") else ""
-    data["slug"] = slugify(
-        f"{data.get('slug', base_title)} {level} {duration}{daily_bit}")
+    _stamp_requirement(data, profile)
+    data["slug"] = _requirement_slug(data, profile, "custom")
     notes = []
-    if profile.get("time_per_day"):
-        notes.append(f"{profile['time_per_day']} a day")
-    if profile.get("skills"):
-        known = profile["skills"]
-        if isinstance(known, list):
-            known = ", ".join(known)
-        notes.append(f"already knows: {known}")
+    if daily:
+        notes.append(f"{daily} a day")
+    if known:
+        notes.append(f"already knows: {', '.join(known)}")
     if profile.get("learning_style"):
         notes.append(f"prefers {profile['learning_style']}")
     data["description"] = (
-        (data.get("description") or f"A {duration} roadmap to become a {base_title}.")
-        + f" Customised for {level} level"
+        f"A {duration} roadmap to become a {data.get('title', goal)}. "
+        f"Customised for {level} level"
         + (f" ({'; '.join(notes)})" if notes else "")
-        + "."
-    )
+        + ".")
     return data
-
 
 def save_roadmap_row(conn, data: dict, is_library: int, created_by: str):
     desc = data.get("description") or (
@@ -245,7 +396,7 @@ def save_roadmap_row(conn, data: dict, is_library: int, created_by: str):
            ON CONFLICT(slug) DO UPDATE SET title=excluded.title, goal=excluded.goal,
            level=excluded.level, duration=excluded.duration,
            total_days=excluded.total_days, description=excluded.description,
-           data=excluded.data, is_library=excluded.is_library""",
+           data=excluded.data, is_library=CASE WHEN roadmaps.is_library = 1 THEN 1 ELSE excluded.is_library END""",
         (data["slug"], data["title"], data.get("goal"), data.get("level"),
          data.get("duration"), data.get("total_days", 0), desc, jdumps(data),
          is_library, created_by, now_iso()),
@@ -278,18 +429,23 @@ def attach_roadmap(conn, user_id: int, slug: str):
 async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str = None, provider_id: str = None):
     """Returns (status, roadmap_dict). status is 'ready' or 'template'.
 
-    Flow: (0) an EXACT saved match (goal + level + weeks + daily time)
-    is served instantly; (1) when a model/provider is actually available, the MODEL
-    builds the roadmap from the user's own goal + profile (level,
-    duration, pace, known skills) — the prebuilt library never shadows
-    a working model; (2) only when no provider is available (or the
-    model call fails) fall back to the DB library: serve a fitting
-    match, else customise the closest match to the profile and SAVE it;
-    (3) with no library match either, serve the honest labelled
-    template. Every path runs live link search (Tavily) when a key is
-    configured, so day links/videos match that day's topic instead of
-    the prebuilt pool. AI-built and customised roadmaps join the
-    library (is_library=1); the template stays user-only."""
+    Flow: (0) an EXACT saved match (goal + level + weeks + daily time +
+    known skills + learning style, all identical to this user's
+    profile) is served instantly; (1) when a model/provider is actually
+    available, the MODEL builds the roadmap from the user's own goal +
+    profile — the prebuilt library never shadows a working model;
+    (2) only when no provider is available (or the model call fails)
+    fall back to the DB library: customise the closest related match
+    to this requirement and SAVE the customised copy (never hand a
+    saved roadmap over as-is for a different requirement);
+    (3) with no related library match either, build the honest
+    labelled template and save it. Every path runs live link search
+    (Tavily) when a key is configured, so day links/videos match that
+    day's topic instead of the prebuilt pool. AI-built and customised
+    roadmaps join the library (is_library=1) with their requirement
+    fingerprint, so the next identical requirement reuses them and a
+    different one customises/builds its own; the template stays
+    user-only."""
     profile = profile_to_dict(get_profile_row(conn, user_id)) or {}
     goal = (goal or profile.get("goal") or "").strip()
     level = profile.get("level") or "Beginner"
@@ -309,6 +465,10 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
         profile["duration"] = duration
     if not goal:
         goal = "Web Developer"
+    # The requirement being built for is this request's goal/level/
+    # duration on top of the saved profile (skills, daily time, style).
+    profile["goal"] = goal
+    profile["level"] = level
 
     # Step (0) — EXACT requirement already saved? Same goal + level +
     # weeks + daily study time in the DB -> serve it instantly, no
@@ -316,9 +476,12 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
     # customises a new roadmap for this requirement (and saves it),
     # so a mismatched saved roadmap is never handed out.
     exact = find_exact_roadmap(conn, goal, level, duration,
-                               profile.get("time_per_day"))
+                               profile.get("time_per_day"),
+                               profile.get("skills"),
+                               profile.get("learning_style"))
     if exact is not None:
         data = get_roadmap(conn, exact["slug"])
+        _stamp_requirement(data, profile)
         await enrich_roadmap_links(conn, data, goal)
         save_roadmap_row(conn, data, 1, exact["created_by"] or f"user:{user_id}")
         attach_roadmap(conn, user_id, data["slug"])
@@ -350,18 +513,20 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
             got_weeks = sum(len(m.get("weeks", [])) for m in data.get("months", []))
             if got_weeks != _weeks_from_duration(duration):
                 data = customize_roadmap_for_profile(
-                    data, {"duration": duration, "level": level,
+                    data, {"goal": goal, "duration": duration,
+                           "level": level,
                            "time_per_day": profile.get("time_per_day"),
-                           "skills": profile.get("skills")})
-            # Unique slug: never overwrite the seeded library roadmap
-            # for this goal — the AI version joins the library beside
-            # it. Daily time is part of the requirement, so a different
-            # daily time gets its own saved copy instead of overwriting.
-            if profile.get("time_per_day"):
-                data["time_per_day"] = profile["time_per_day"]
-            daily_bit = (f" {profile['time_per_day']}"
-                         if profile.get("time_per_day") else "")
-            data["slug"] = slugify(f"{goal} {level} {duration}{daily_bit} ai")
+                           "skills": profile.get("skills"),
+                           "learning_style": profile.get("learning_style")})
+            # Unique, requirement-stamped slug: never overwrite the
+            # seeded library roadmap or another user's copy — a
+            # different daily time/skills/style gets its own saved
+            # roadmap in the database beside the others.
+            data["goal"] = goal
+            data["level"] = level
+            data["duration"] = duration
+            _stamp_requirement(data, profile)
+            data["slug"] = _requirement_slug(data, profile, "ai")
             await enrich_roadmap_links(conn, data, goal)
             save_roadmap_row(conn, data, 1, f"user:{user_id}")
             attach_roadmap(conn, user_id, data["slug"])
@@ -376,21 +541,12 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
     if not matches:
         matches = find_library_matches(conn, goal)
     if matches:
-        # Prefer a library roadmap that already fits this profile —
-        # but only serve it AS-IS when live search is not configured.
-        # With a Tavily key, serving as-is would skip live search and
-        # hand back the prebuilt pool links/videos, so go through the
-        # customise+enrich path below instead.
-        if not tavily_configured(conn):
-            for row, _score in matches:
-                if profile_matches_roadmap(profile, row):
-                    attach_roadmap(conn, user_id, row["slug"])
-                    log_activity(conn, user_id, "roadmap_generated",
-                                 f"Library roadmap served: {row['title']}")
-                    conn.commit()
-                    return "ready", get_roadmap(conn, row["slug"])
-        # Customise the best match to the profile, live-search each
-        # day's links/video, and save as a NEW entry in the DB.
+        # A related saved roadmap is the BASE, never the answer as-is:
+        # customise it to this user's exact requirement (goal, level,
+        # weeks, daily time, known skills, learning style), live-search
+        # each day's links/video, and save the customised copy as a new
+        # entry in the DB. Only a bilkul-identical requirement (step 0)
+        # is served from the saved copy directly.
         base = matches[0][0]
         base_data = get_roadmap(conn, base["slug"])
         data = customize_roadmap_for_profile(base_data, profile)
@@ -402,9 +558,13 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
         conn.commit()
         return "ready", get_roadmap(conn, data["slug"])
 
-    # No match and (no provider key, or the provider failed): honest
-    # labelled template.
+    # No related match and (no provider key, or the provider failed):
+    # honest labelled template, saved under its own requirement slug
+    # so another user's different-duration template never overwrites it.
     data = build_template_roadmap(goal, level, duration)
+    data["goal"] = goal
+    _stamp_requirement(data, profile)
+    data["slug"] = _requirement_slug(data, profile, "template")
     await enrich_roadmap_links(conn, data, goal)
     save_roadmap_row(conn, data, 0, f"user:{user_id}")
     attach_roadmap(conn, user_id, data["slug"])

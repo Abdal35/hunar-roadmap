@@ -13,7 +13,8 @@ import copy
 from .db import connect, jdumps, now_iso
 from .groq import distinct_day, links_for_day, resource_for_goal, video_for_day
 
-def _week_days(goal, topic, week_no, start_day, resource, detailed_days=None):
+def _week_days(goal, topic, week_no, start_day, resource, detailed_days=None,
+               used=None):
     """Every day is complete AND distinct: a unique topic-specific heading,
     learn points, a video matching that day's topic, reading links and an
     assignment — never the same 7 headings or the same video repeated every
@@ -25,14 +26,16 @@ def _week_days(goal, topic, week_no, start_day, resource, detailed_days=None):
         if detailed_days and i in detailed_days:
             d = copy.deepcopy(detailed_days[i])
             d["day"] = start_day + i
+            context = f"{d.get('title', topic)} {topic}"
             if not d.get("video"):
-                v = video_for_day(goal, start_day + i)
-                if v:
-                    v = dict(v)
-                    v["title"] = f"{d.get('title', topic)} — {v['source']} tutorial"
-                    d["video"] = v
+                # Topic-matched pool video, real title kept.
+                d["video"] = video_for_day(goal, start_day + i, context, used)
+            elif used is not None and d["video"].get("url"):
+                used.add(d["video"]["url"])
             if not d.get("links"):
-                d["links"] = links_for_day(goal, start_day + i)
+                d["links"] = links_for_day(goal, start_day + i, context, used)
+            elif used is not None:
+                used.update(l.get("url") for l in d["links"])
             if not d.get("learn"):
                 d["learn"] = [f"{d.get('title', topic)} — key ideas"]
             if not d.get("assignment"):
@@ -40,7 +43,7 @@ def _week_days(goal, topic, week_no, start_day, resource, detailed_days=None):
             d["detail"] = True
             days.append(d)
             continue
-        days.append(distinct_day(goal, topic, week_no, start_day + i, resource))
+        days.append(distinct_day(goal, topic, week_no, start_day + i, resource, used))
     return days
 
 
@@ -48,14 +51,24 @@ def build_roadmap(slug, title, goal, level, duration, week_titles, detailed_week
     resource = resource_for_goal(goal or title)
     months = []
     day = 0
+    used_urls = set()  # no video/link repeats anywhere in the roadmap
     for wi, wt in enumerate(week_titles):
         days = _week_days(goal, wt, wi + 1, day + 1, resource,
-                          detailed_days=detailed_week1 if wi == 0 else None)
+                          detailed_days=detailed_week1 if wi == 0 else None,
+                          used=used_urls)
         day += 7
         mi = wi // 4
         while len(months) <= mi:
             months.append({"title": f"Month {len(months) + 1}", "weeks": []})
         months[mi]["weeks"].append({"week": wi + 1, "title": wt, "days": days})
+    seen_titles = {}
+    for m in months:
+        for w in m["weeks"]:
+            for d in w["days"]:
+                n = seen_titles.get(d["title"].lower(), 0) + 1
+                seen_titles[d["title"].lower()] = n
+                if n > 1:
+                    d["title"] = f"{d['title']} (part {n})"
     return {
         "slug": slug, "title": title, "goal": goal, "level": level,
         "duration": duration, "total_days": len(week_titles) * 7,

@@ -612,7 +612,9 @@ def _clean_fallback_reply(msg):
                 "now — ask me anything about your goal or roadmap.")
     if any(w in low for w in ("current", "latest", "today", "news",
                               "prime minister", "president", "price",
-                              "weather", "score")):
+                              "weather", "score", "wazir", "mausam",
+                              "khabar", "gold", "dollar", "petrol",
+                              "population", "aabadi", "rate")):
         return ("I can't verify live information right now, so I won't "
                 "guess. Ask me about your goal, roadmap or studies and "
                 "I'll help right away.")
@@ -622,11 +624,17 @@ def _clean_fallback_reply(msg):
 
 _REALTIME_PATTERNS = (
     r"\bcurrent (prime minister|president|pm|chief minister|governor|ceo)\b",
-    r"\bwho is (the )?(current|new) (prime minister|president|pm)\b",
-    r"\b(latest|today'?s|breaking) news\b",
-    r"\b(weather|temperature) (today|now|tomorrow)\b",
-    r"\b(price|rate) of (gold|dollar|petrol|bitcoin)\b",
+    r"\bwho is (the )?(current|new)? ?(prime minister|president|pm|chief minister|governor)\b",
+    r"\b(prime minister|president|chief minister) of\b",
+    r"\b(wazir[- ]?e[- ]?azam|sadar[- ]?e[- ]?pakistan|wazir e azam)\b",
+    r"\b(latest|today'?s|breaking|aaj ki|taaza) (news|khabar|khabrain)\b",
+    r"\b(weather|temperature|mausam)\b",
+    r"\b(price|rate|qeemat|daam) of (gold|dollar|petrol|bitcoin|sona)\b",
+    r"\b(gold|dollar|petrol|bitcoin|sona) (price|rate|qeemat|daam)\b",
+    r"\bexchange rate\b",
     r"\b(live|today'?s) (score|match)\b",
+    r"\b(population|aabadi) of\b",
+    r"\bwho won\b",
 )
 
 
@@ -659,7 +667,20 @@ def _needs_live_search(msg):
     if any(p in low for p in ("my goal", "my profile", "my progress",
                               "my tasks", "mera goal", "meri profile")):
         return False
+    # Personal intent is not an external fact question ("I want to
+    # become prime minister" must not trigger a news search).
+    if re.search(r"\b(i want to|i want|mujhe|main|mein)\b[^?]*"
+                 r"\b(become|banna|banana|learn|seekhna)\b", low):
+        return False
     if _is_realtime_question(msg) or _is_topic_question(msg):
+        return True
+    # Statement-style external fact requests with no "?" ("gold price
+    # in Pakistan", "weather in Lahore", "capital of France",
+    # "Pakistan population") also need live data.
+    if re.search(r"\b(price|rate|weather|mausam|population|aabadi|"
+                 r"capital|prime minister|president|wazir|news|khabar|"
+                 r"score|petrol|gold|dollar|temperature|exchange|"
+                 r"currency|stock)\b", low):
         return True
     # External factual / daily-life question ("who/when/where...",
     # "how can I improve my sleep?") — answer from live data when a
@@ -677,6 +698,32 @@ def _search_query(msg, profile):
     goal = (profile or {}).get("goal")
     if goal and _is_topic_question(msg) and goal.lower() not in q.lower():
         q = f"{q} ({goal})"
+    # Roman Urdu real-time words get their English search terms too, so
+    # Tavily returns usable sources and the answer stays in English.
+    low = q.lower()
+    for urdu, english in (
+            ("wazir-e-azam", "prime minister of Pakistan"),
+            ("wazir e azam", "prime minister of Pakistan"),
+            ("sadar-e-pakistan", "president of Pakistan"),
+            ("mausam", "weather"), ("aaj", "today"),
+            ("taaza khabar", "latest news"), ("khabar", "news"),
+            ("sona", "gold price"), ("qeemat", "price"),
+            ("aabadi", "population"), ("kaun hai", "who is"),
+            ("kya hai", "what is"),
+            # Daily-life Roman Urdu: the trained model answers these
+            # in broken Roman Urdu from its own training (verified
+            # 2026-12-25), but from English live results it answers
+            # in clean English — so give Tavily the English terms.
+            ("neend", "sleep tips how to sleep better"),
+            ("parhai", "study tips focus"), ("sehat", "health tips"),
+            ("wazan", "weight loss tips"), ("khana", "food diet"),
+            ("paisa", "money earning"), ("nokri", "job career"),
+            ("kaam", "work job"), ("bachay", "children"),
+            ("ghar", "home"), ("dard", "pain relief"),
+            ("bukhar", "fever treatment"), ("thakan", "tiredness energy"),
+            ("yaad", "memory improve"), ("dil nahi lagta", "motivation focus")):
+        if urdu in low and english not in low:
+            q = f"{q} ({english})"
     return q
 
 
@@ -732,7 +779,8 @@ def _answer_length(msg):
 def _length_instruction(msg):
     mode = _answer_length(msg)
     if mode == "short":
-        return ("[Answer length: SHORT. Reply in 1-2 short sentences only "
+        return ("[Answer length: SHORT. Reply in clean simple English, "
+                "1-2 short sentences only "
                 "(about 40 words maximum). Answer exactly what was asked, "
                 "explain just that thing, related information only. No "
                 "long explanation, no headings, no bullet list.]")
@@ -778,12 +826,85 @@ def _fit_answer_length(text, mode):
     return " ".join(kept).strip() or t
 
 
+def _dedupe_reply(text):
+    """The model sometimes doubles its reply — the same sentence or
+    paragraph twice. Keep each once, in order, and strip bare URLs
+    (chat answers are plain English, never raw links)."""
+    t = (text or "").strip()
+    if not t:
+        return t
+    t = re.sub(r"https?://\S+", "", t)
+    t = re.sub(r"[ \t]+", " ", t)
+    paragraphs, seen_paras = [], set()
+    for para in re.split(r"\n\s*\n", t):
+        para = para.strip()
+        if not para:
+            continue
+        key = re.sub(r"[^a-z0-9 ]", "", para.lower()).strip()
+        if key and key in seen_paras:
+            continue
+        seen_paras.add(key)
+        sentences, seen_sent = [], set()
+        for sent in re.split(r"(?<=[.!?])\s+", para):
+            sent = sent.strip()
+            if not sent:
+                continue
+            skey = re.sub(r"[^a-z0-9 ]", "", sent.lower()).strip()
+            # Only dedupe real sentences, not short headings/labels.
+            if len(skey.split()) >= 4 and skey in seen_sent:
+                continue
+            seen_sent.add(skey)
+            sentences.append(sent)
+        paragraphs.append(" ".join(sentences))
+    return "\n\n".join(paragraphs).strip()
+
+
+_ROMAN_URDU_MARKERS = {
+    "hai", "hain", "mujhe", "aap", "kya", "nahi", "aur", "bhi",
+    "chahiye", "rakhen", "rakhein", "zyada", "raat", "kaun", "kahan",
+    "kab", "kyun", "kaise", "mera", "meri", "aapka", "hota", "hoti",
+    "karen", "karein", "karo", "den", "lein", "wala", "wali", "tor",
+    "ghar", "waqt", "saaf", "khana", "neend", "aati", "jata", "jati",
+    "raha", "rahi", "gaya", "gayi", "chahte", "sakta", "sakti",
+    "bohat", "bahut", "thoda", "pehle", "baad", "phir", "agar",
+    "lekin", "magar", "isliye", "kyunki", "apna", "apni", "unka",
+    "inka", "yeh", "woh", "ye", "wo",
+}
+
+
+def _looks_roman_urdu(text):
+    """Final chat format is clean English. The trained model sometimes
+    answers a Roman Urdu question in broken Roman Urdu (verified on
+    the model 2026-12-25: sleep question -> Roman Urdu nonsense).
+    Two or more strong Roman Urdu marker words = not English."""
+    words = re.findall(r"[a-z]+", (text or "").lower())
+    hits = [w for w in words if w in _ROMAN_URDU_MARKERS]
+    return len(set(hits)) >= 2
+
+
+def _strip_question_echo(text, msg):
+    """The model sometimes echoes the question back before answering
+    ('Pakistan ke wazir-e-azam kaun hai? Ans: Shehbaz Sharif.' —
+    verified on the model 2026-12-25). Drop the echoed question and
+    any 'Ans:'/'Answer:' label so only the answer shows."""
+    t = (text or "").strip()
+    q = re.sub(r"[^a-z0-9 ]", "", (msg or "").lower()).strip()
+    if t and q:
+        first, sep, rest = t.partition("?")
+        if sep and re.sub(r"[^a-z0-9 ]", "", first.lower()).strip() == q:
+            t = rest.strip()
+    t = re.sub(r"^(ans|answer|jawab)\s*:\s*", "", t, flags=re.I)
+    return t.strip()
+
+
 def _live_data_block(search):
     """Format Tavily results as the ONLY source for the answer."""
     lines = ["[Live web search results — answer the question ONLY from "
              "these results, in plain clear English, exactly what was "
-             "asked. Do not add facts that are not here. If the results "
-             "do not answer it, say you cannot verify it right now.]"]
+             "asked, in your own words. Do not add facts that are not "
+             "here, do not paste URLs or raw links, and do not repeat "
+             "the same sentence twice. If the results do not answer "
+             "it, say you cannot verify it right now.]"]
     if search.get("answer"):
         lines.append(f"Search summary: {search['answer']}")
     for r in search.get("results") or []:
@@ -836,14 +957,15 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
         # No model, but live data came back: Tavily's own summary is a
         # real answer; without it the caller uses the canned reply.
         if search and search.get("answer"):
-            return search["answer"]
+            return _fit_answer_length(_dedupe_reply(search["answer"]),
+                                      _answer_length(msg))
         return None
     goal = (profile or {}).get("goal")
     system = (
         "You are Hunar, a friendly AI assistant and career roadmap coach. "
         "Understand the user's actual message and the conversation so far, then answer THAT. "
         "Answer any question they ask, on any topic, not only roadmaps. "
-        "Reply in the same language and script the user used: Roman Urdu gets Roman Urdu, English gets English. "
+        "Understand English and Roman Urdu, but always reply in clean simple English. "
         "Use plain easy words. Match the answer length to the question: a short question gets a short answer "
         "(1-2 sentences), a normal question one short paragraph, and only when detail is asked a proper detailed "
         "explanation. Explain the thing asked, related information only, never a long essay for a small question. "
@@ -938,9 +1060,13 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
             timeout=60.0, provider_id=provider_id,
         )
     except Exception:
-        return search["answer"] if search and search.get("answer") else None
-    text = (text or "").strip()
-    if text and not _is_bad_chat_reply(text):
+        if search and search.get("answer"):
+            return _fit_answer_length(_dedupe_reply(search["answer"]),
+                                      length_mode)
+        return None
+    text = _strip_question_echo(_dedupe_reply(text), msg)
+    if text and not _is_bad_chat_reply(text) \
+            and not _looks_roman_urdu(text):
         return _fit_answer_length(text, length_mode)
     # Raw roadmap JSON or a system-prompt echo: never show it. Retry once
     # with a clean slate (no details line, no history) asking for plain
@@ -960,9 +1086,21 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
         )
     except Exception:
         return _clean_fallback_reply(msg)
-    text = (text or "").strip()
+    text = _strip_question_echo(_dedupe_reply(text), msg)
     if text and not _is_bad_chat_reply(text):
+        if _looks_roman_urdu(text) and search and search.get("answer"):
+            return _fit_answer_length(
+                _strip_question_echo(_dedupe_reply(search["answer"]), msg),
+                length_mode)
         return _fit_answer_length(text, length_mode)
+    # Model failed twice but live data exists: Tavily's own summary is
+    # a real English answer — never a canned 'ask in English' line
+    # when we already have the answer (verified 2026-12-25: Roman
+    # Urdu sleep question with live results still fell back).
+    if search and search.get("answer"):
+        return _fit_answer_length(
+            _strip_question_echo(_dedupe_reply(search["answer"]), msg),
+            length_mode)
     return _clean_fallback_reply(msg)
 
 

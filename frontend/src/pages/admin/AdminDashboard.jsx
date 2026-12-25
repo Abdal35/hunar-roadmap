@@ -68,7 +68,7 @@ function LineChart({ data }) {
 }
 
 function TypeDonut({ rows }) {
-  const total = rows.reduce((a, r) => a + r.count, 0);
+  const total = rows.reduce((a, r) => a + (r.count || 0), 0);
   const r = 52, c = 2 * Math.PI * r;
   let acc = 0;
   return (
@@ -77,7 +77,7 @@ function TypeDonut({ rows }) {
         <svg viewBox="0 0 132 132" className="w-full h-full -rotate-90">
           <circle cx="66" cy="66" r={r} fill="none" strokeWidth="16" className="stroke-[#EDE9FE] dark:stroke-white/10" />
           {total > 0 && rows.map((row, i) => {
-            const frac = row.count / total, start = acc; acc += frac;
+            const frac = (row.count || 0) / total, start = acc; acc += frac;
             return <circle key={row.title} cx="66" cy="66" r={r} fill="none" strokeWidth="16"
               stroke={SEG[i % SEG.length]} strokeDasharray={`${frac * c} ${c}`}
               strokeDashoffset={-start * c} />;
@@ -94,7 +94,7 @@ function TypeDonut({ rows }) {
           <p key={row.title} className="text-[13px] flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: SEG[i % SEG.length] }} />
             <span className="font-semibold leading-tight">{row.title}</span>
-            <span className="text-[#5B6472] dark:text-slate-400 shrink-0">— {row.count}</span>
+            <span className="text-[#5B6472] dark:text-slate-400 shrink-0">— {row.count || 0}</span>
           </p>
         ))}
       </div>
@@ -258,7 +258,7 @@ export default function AdminDashboard() {
           ? <p className={`${muted} mt-3`}>No roadmap used yet.</p>
           : <div className="mt-3 space-y-4">
             {mostUsed.map((m, i) => (
-              <div key={m.slug} className="flex items-center gap-3">
+              <div key={m.slug || m.title} className="flex items-center gap-3">
                 <span className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white" style={{ background: SEG[i % SEG.length] }}>
                   {I.roadmap({ width: 17, height: 17 })}
                 </span>
@@ -267,7 +267,7 @@ export default function AdminDashboard() {
                   <p className="text-[11px] text-[#5B6472] dark:text-slate-400">{m.uses} uses · {m.weeks} weeks · {m.days} days</p>
                 </div>
                 <div className="flex-1 h-2 rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden">
-                  <i className="block h-full rounded-full" style={{ width: `${Math.max(6, (m.uses / maxUses) * 100)}%`, background: SEG[i % SEG.length] }} />
+                  <i className="block h-full rounded-full" style={{ width: `${Math.max(6, ((m.uses || 0) / maxUses) * 100)}%`, background: SEG[i % SEG.length] }} />
                 </div>
                 <span className="text-sm font-extrabold w-6 text-right shrink-0">{m.uses}</span>
               </div>

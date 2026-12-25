@@ -17,7 +17,8 @@ import time
 import httpx
 
 from . import providers as prov
-from .groq import day_topic_title, links_for_day, slugify, video_for_day
+from .groq import (clean_day_title, day_topic_title, links_for_day,
+                   slugify, video_for_day)
 
 CLAUDE_VERSION = "2023-06-01"
 
@@ -401,39 +402,41 @@ def _weeks_from_duration(duration):
 def _ensure_complete_days(months, goal):
     """Safety net: every day of an LLM roadmap must be COMPLETE — what to
     learn, a video (title + url), reading links and an assignment. Any field
-    the model left out is filled from the goal's real resources, so a day is
-    never just a title. The filler is DISTINCT per day (a rotating video,
-    topic-specific learn points and assignment), never the same resource
-    repeated for every day. Mutates and returns the months."""
+    the model left out is filled from topic-matched pool resources (real
+    titles kept, no URL repeated in the roadmap), so a day is never just
+    a title and never carries another topic's video relabelled as its
+    own. Mutates and returns the months."""
+    used = set()
     for m in months or []:
         for w in m.get("weeks", []) or []:
             for d in w.get("days", []) or []:
-                # A day title is that day's own topic only — never the
-                # week heading repeated inside it ("What is HTML:
-                # core concepts"). Strip a week-title prefix if the
-                # model put one there.
+                if (d.get("video") or {}).get("url"):
+                    used.add(d["video"]["url"])
+                for l in d.get("links") or []:
+                    if l.get("url"):
+                        used.add(l["url"])
+    for m in months or []:
+        for w in m.get("weeks", []) or []:
+            for d in w.get("days", []) or []:
                 wt = (w.get("title") or "").strip()
-                t = (d.get("title") or "").strip()
-                if wt and t.lower().startswith(wt.lower()):
-                    rest = t[len(wt):].lstrip(" :—-–|").strip()
-                    if rest:
-                        d["title"] = rest[0].upper() + rest[1:]
-                title = d.get("title") or "Practice"
+                idx = ((d.get("day") or 1) - 1) % 7
+                d["title"] = clean_day_title(d.get("title") or "", wt, idx)
+                title = d["title"]
+                context = f"{title} {wt}"
                 if not d.get("learn"):
-                    d["learn"] = [f"{title} — key ideas", f"{title} — worked examples"]
+                    d["learn"] = [f"{title} — key ideas",
+                                  f"{title} — worked examples"]
                 if not d.get("video"):
-                    v = video_for_day(goal, d.get("day") or 1)
-                    if v:  # unknown field: leave empty, never wrong-field
-                        v = dict(v)
-                        v["title"] = f"{title} — {v['source']} tutorial"
-                        d["video"] = v
+                    d["video"] = video_for_day(
+                        goal, d.get("day") or 1, context, used)
                 if not d.get("links"):
-                    d["links"] = links_for_day(goal, d.get("day") or 1)
+                    d["links"] = links_for_day(
+                        goal, d.get("day") or 1, context, used)
                 if not d.get("assignment"):
-                    d["assignment"] = f"Practise {title} with a small exercise and save your work."
+                    d["assignment"] = (f"Practise {title} with a small "
+                                       "exercise and save your work.")
                 d["detail"] = True
     return months
-
 
 async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 months", provider_id=None, profile=None):
     """Ask the ACTIVE provider for a structured roadmap JSON.
@@ -475,6 +478,8 @@ async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 mon
             if isinstance(known, list):
                 known = ", ".join(known)
             ask += f" I already know {known}."
+        if profile.get("learning_style"):
+            ask += f" I prefer learning by {profile['learning_style']}."
         text, _, _, _ = await llm_chat(
             conn, [{"role": "user", "content": ask}], provider_id=provider_id)
         cleaned = text.strip()
@@ -808,11 +813,25 @@ def convert_trained_roadmap(data, goal, level, duration, weeks_n):
     if data.get("final_project"):
         days[-1]["assignment"] = str(data["final_project"])
     weeks = []
+    seen_week_titles = set()
     for wi in range(weeks_n):
         chunk = days[wi * 7:(wi + 1) * 7]
         # Week title = the module most of this week belongs to.
         week_title = chunk[0].pop("_module", None) if chunk else None
         week_title = week_title or f"Week {wi + 1}"
+        # One module can span two weeks; every week heading must
+        # still be different (verified 2026-12-25: Chef roadmap had
+        # "Knife Skills" twice in a row).
+        if week_title in seen_week_titles:
+            for suffix in ("Advanced Practice", "Projects",
+                           "Deep Dive", "Mastery"):
+                cand = f"{week_title} — {suffix}"
+                if cand not in seen_week_titles:
+                    week_title = cand
+                    break
+            else:
+                week_title = f"{week_title} (part {wi + 1})"
+        seen_week_titles.add(week_title)
         for d in chunk:
             d.pop("_module", None)
         weeks.append({"week": wi + 1, "title": week_title, "days": chunk})
