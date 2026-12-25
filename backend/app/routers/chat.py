@@ -403,6 +403,96 @@ def _canned_reply(profile, msg):
             "or say 'build my roadmap' when you're ready.")
 
 
+_DAILY_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\s*"
+    r"(?:daily|a day|per day|each day|every day)", re.I)
+_DURATION_HINTS = ("study", "roadmap", "learn", "become", "goal", "finish",
+                   "daily", "hours", "hour", "plan")
+
+
+def _known_details_line(profile, msg, history=None):
+    """One clear line of what the user already told us (goal, level,
+    daily study time, time frame, known skills), from the saved profile
+    first and then from what they said earlier in this chat.
+
+    The trained 1.7B model forgets earlier turns and re-asks questions
+    the user already answered (verified 2026-12-24: asked 'how many
+    weeks did I say?' it replied with new questions). Putting the known
+    details in front of it on every chat call means it never has to
+    remember them. Returns '' when nothing is known yet, so questioning
+    still happens when details really are missing."""
+    profile = profile or {}
+    # What the user said in chat, newest first (a goal change wins).
+    said = [h.get("content") or "" for h in (history or [])
+            if h.get("role") not in ("agent", "assistant")]
+    said.append(msg or "")
+    said = [s for s in reversed(said) if s.strip()]
+
+    def from_chat(fn):
+        for text in said:
+            value = fn(text)
+            if value:
+                return value
+        return None
+
+    goal = profile.get("goal") or from_chat(_extract_goal)
+    level = profile.get("level") or from_chat(
+        lambda t: next((lvl.title() for lvl in
+                        ("beginner", "intermediate", "advanced")
+                        if lvl in t.lower()), None))
+
+    def _daily(text):
+        m = _DAILY_RE.search(text)
+        if not m:
+            return None
+        unit = "minutes" if m.group(2).lower().startswith("min") else "hours"
+        return f"{m.group(1)} {unit}"
+
+    daily = profile.get("time_per_day") or from_chat(_daily)
+
+    def _duration(text):
+        if not any(h in text.lower() for h in _DURATION_HINTS):
+            return None
+        return extract_duration(text)
+
+    duration = profile.get("duration") or from_chat(_duration)
+    skills = profile.get("skills") or []
+    if isinstance(skills, str):
+        skills = [skills]
+
+    bits = []
+    if goal:
+        bits.append(f"goal: {goal}")
+    if level:
+        bits.append(f"level: {level}")
+    if daily:
+        bits.append(f"daily study time: {daily}")
+    if duration:
+        bits.append(f"time frame: {duration}")
+    if skills:
+        bits.append(f"already knows: {', '.join(skills)}")
+    if not bits:
+        return ""
+    return ("[Known details about me — please use these and do not ask "
+            "me for them again: " + "; ".join(bits) + ".]")
+
+
+_RECALL_PATTERNS = (
+    r"\bdid i (say|tell|mention|choose|pick)\b",
+    r"\bwhat (is|was) my (goal|level|duration|time ?frame|plan)\b",
+    r"\bhow (many|much)\b[^?]*\b(did i|i said|my)\b",
+    r"\bmera goal\b", r"\bmaine kya (kaha|bataya)\b",
+    r"\bkitne (weeks|hafte|ghante|hours)\b[^?]*\b(kaha|bataya)\b",
+)
+
+
+def _is_recall_question(msg):
+    """The user is asking what THEY told us earlier ('how many weeks did
+    I say?', 'what is my goal?') — answer from the known details."""
+    low = (msg or "").lower()
+    return any(re.search(p, low) for p in _RECALL_PATTERNS)
+
+
 async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
     """One short LLM reply for a general question (the fast path: a single
     short call, never a multi-step roadmap call). Returns None when no
@@ -425,13 +515,35 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
     )
     if goal:
         system += f" The user's goal is {goal}."
+    # Known details ride with the user's message, NOT the system prompt:
+    # calls to our trained model replace the system prompt with the exact
+    # training prompt (llm._match_training_prompt), so anything put there
+    # would be dropped. The training prompt stays byte-for-byte intact.
+    details = _known_details_line(profile, msg, history)
+    user_msg = f"{details}\n\n{msg}" if details else msg
+    # A recall question ("how many weeks did I say...?") needs one worked
+    # example: with the details alone the trained model still slips into
+    # roadmap-questioning mode (verified on the model 2026-12-25); with
+    # this example exchange in front it answers from the details exactly.
+    example = []
+    if details and _is_recall_question(msg):
+        example = [
+            {"role": "user", "content":
+             "[Known details about me — please use these and do not ask me "
+             "for them again: goal: Chef; level: Beginner; daily study "
+             "time: 1 hour; time frame: 6 weeks.]\n\n"
+             "How many weeks did I say, and what do I want to become?"},
+            {"role": "assistant", "content":
+             "You said 6 weeks, and you want to become a Chef."},
+        ]
     try:
         text, _, _, _ = await llm_chat(
             conn,
             [{"role": "system", "content": system}]
+            + example
             + [{"role": "assistant" if h.get("role") == "agent" else "user",
                 "content": h["content"]} for h in (history or [])[-10:] if h.get("content")]
-            + [{"role": "user", "content": msg}],
+            + [{"role": "user", "content": user_msg}],
             timeout=60.0, provider_id=provider_id,
         )
         return (text or "").strip() or None
