@@ -1,11 +1,23 @@
-"""SQLite helpers for hunar-roadmap."""
+"""Database helpers for hunar-roadmap.
+
+Default is a local SQLite file (laptop / Codespace). When DATABASE_URL is
+set to a Postgres URL (e.g. a free Neon/Supabase database) the same code
+runs on Postgres instead, so users/roadmaps/settings survive restarts and
+redeploys on hosts with an ephemeral disk (Render free). The SQL in this
+codebase is written in the common subset; the small wrapper below
+translates the few SQLite-isms (``?`` placeholders, INSERT OR IGNORE,
+``cur.lastrowid``) for Postgres.
+"""
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime, timezone
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB_PATH = os.path.join(BASE_DIR, "hunar.db")
+DATABASE_URL = (os.environ.get("DATABASE_URL") or "").strip()
+USE_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 
 
 def now_iso() -> str:
@@ -16,13 +28,102 @@ def today_str() -> str:
     return datetime.now(timezone.utc).date().isoformat()
 
 
-def connect() -> sqlite3.Connection:
+def connect():
+    if USE_POSTGRES:
+        return _PgConnection(DATABASE_URL)
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 30000")
     return conn
+
+
+# ---- Postgres adapter (same surface the code uses on sqlite3) ------------
+
+class _PgRow(dict):
+    """dict row that also supports row[0] like sqlite3.Row."""
+
+    def __init__(self, keys, values):
+        super().__init__(zip(keys, values))
+        self._values = list(values)
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+class _PgCursor:
+    def __init__(self, cur, lastrowid=None):
+        self._cur = cur
+        self.lastrowid = lastrowid
+        self.rowcount = cur.rowcount
+
+    def _rows(self, raw):
+        keys = [d.name for d in self._cur.description] if self._cur.description else []
+        return [_PgRow(keys, r) for r in raw]
+
+    def fetchone(self):
+        raw = self._cur.fetchone()
+        if raw is None:
+            return None
+        return self._rows([raw])[0]
+
+    def fetchall(self):
+        return self._rows(self._cur.fetchall())
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+_ID_TABLES = ("users", "chat_threads", "chat_messages", "submissions")
+
+
+def _pg_sql(sql: str) -> str:
+    sql = sql.replace("?", "%s")
+    if re.search(r"INSERT\s+OR\s+IGNORE\s+INTO", sql, re.I):
+        sql = re.sub(r"INSERT\s+OR\s+IGNORE\s+INTO", "INSERT INTO", sql, flags=re.I)
+        sql = sql.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+    return sql
+
+
+class _PgConnection:
+    def __init__(self, url):
+        import psycopg
+
+        self._conn = psycopg.connect(url, connect_timeout=15)
+
+    def execute(self, sql, params=()):
+        sql_pg = _pg_sql(sql)
+        cur = self._conn.cursor()
+        m = re.match(r"\s*INSERT\s+INTO\s+(\w+)", sql_pg, re.I)
+        want_id = bool(m) and m.group(1).lower() in _ID_TABLES \
+            and "ON CONFLICT" not in sql_pg.upper()
+        if want_id:
+            sql_pg = sql_pg.rstrip().rstrip(";") + " RETURNING id"
+        cur.execute(sql_pg, tuple(params) if params else None)
+        lastrowid = None
+        if want_id:
+            row = cur.fetchone()
+            lastrowid = row[0] if row else None
+        return _PgCursor(cur, lastrowid)
+
+    def executescript(self, script):
+        script = script.replace("INTEGER PRIMARY KEY AUTOINCREMENT",
+                                "SERIAL PRIMARY KEY")
+        for stmt in script.split(";"):
+            if stmt.strip():
+                self.execute(stmt)
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
 
 
 def init_db() -> None:
@@ -192,7 +293,8 @@ def init_db() -> None:
                 ('claude', 'Claude', 'claude-sonnet-4-5');
             """
         )
-        _migrate_users(conn)
+        if not USE_POSTGRES:
+            _migrate_users(conn)
         _migrate_current_day(conn)
         conn.commit()
     finally:

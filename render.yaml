@@ -21,3 +21,21 @@ services:
       # Without it saved provider keys cannot decrypt after a restart.
       - key: FERNET_KEY
         sync: false
+      # Free external Postgres (e.g. Neon) — paste its connection string in
+      # the Render dashboard. Without it the SQLite file is wiped on every
+      # redeploy/restart and all users/settings are lost.
+      - key: DATABASE_URL
+        sync: false
+      # Settings that must survive a database wipe live in env vars.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
