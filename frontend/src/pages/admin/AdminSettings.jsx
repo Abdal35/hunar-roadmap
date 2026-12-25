@@ -3,6 +3,7 @@ import api, { getUser } from '../../api';
 import { useTheme } from '../../theme';
 import { AdminPage, AdminHeader, StatusPill, adminCard, adminInput, adminLabel, btnPrimary } from '../../components/AdminUI';
 import { useSavedPopup } from '../../components/SavedPopup';
+import PasswordInput from '../../components/PasswordInput';
 
 // One consistent pattern for every settings card:
 // header (title + one-line description) -> settings -> footer
@@ -104,10 +105,10 @@ export default function AdminSettings() {
         summary={<>Signed in as {user?.email || 'admin'} · login locks after {site?.login_max_tries || 4} wrong tries for {site?.login_lockout_minutes || 60} minutes.</>}
         action={<button type="submit" className={btnPrimary + " shrink-0"}>Change password</button>}>
         <div className="space-y-3 mt-2">
-          <Field label="Current password"><input type="password" autoComplete="current-password" value={pw.current} onChange={e => setPw({ ...pw, current: e.target.value })} placeholder="Current password" required className={adminInput} /></Field>
+          <Field label="Current password"><PasswordInput autoComplete="current-password" value={pw.current} onChange={e => setPw({ ...pw, current: e.target.value })} placeholder="Current password" required className={adminInput} /></Field>
           <div className="grid sm:grid-cols-2 gap-3">
-            <Field label="New password"><input type="password" autoComplete="new-password" value={pw.next} onChange={e => setPw({ ...pw, next: e.target.value })} placeholder="New password" required minLength={8} className={adminInput} /></Field>
-            <Field label="Confirm new password"><input type="password" autoComplete="new-password" value={pw.confirm} onChange={e => setPw({ ...pw, confirm: e.target.value })} placeholder="Confirm new password" required className={adminInput} /></Field>
+            <Field label="New password"><PasswordInput autoComplete="new-password" value={pw.next} onChange={e => setPw({ ...pw, next: e.target.value })} placeholder="New password" required minLength={8} className={adminInput} /></Field>
+            <Field label="Confirm new password"><PasswordInput autoComplete="new-password" value={pw.confirm} onChange={e => setPw({ ...pw, confirm: e.target.value })} placeholder="Confirm new password" required className={adminInput} /></Field>
           </div>
         </div>
         {msg && <p className="text-amber-600 text-sm font-semibold mt-3">{msg}</p>}
@@ -221,7 +222,7 @@ export default function AdminSettings() {
           <Field label="SMTP port"><input value={integ.smtp_port || ''} onChange={e => setI('smtp_port', e.target.value)} placeholder="587" className={adminInput} /></Field>
           <Field label="Email address"><input value={integ.smtp_user || ''} onChange={e => setI('smtp_user', e.target.value)} placeholder="you@gmail.com" className={adminInput} /></Field>
           <Field label="From address (optional)"><input value={integ.smtp_from || ''} onChange={e => setI('smtp_from', e.target.value)} placeholder="From address" className={adminInput} /></Field>
-          <Field label="Email app password"><input type="password" autoComplete="new-password" value={integ.smtp_password || ''} onChange={e => setI('smtp_password', e.target.value)}
+          <Field label="Email app password"><PasswordInput autoComplete="new-password" value={integ.smtp_password || ''} onChange={e => setI('smtp_password', e.target.value)}
             placeholder={integ.smtp_password_set ? 'Saved — blank keeps it' : 'Email app password'} className={adminInput} /></Field>
           <Field label="Google Client ID"><input value={integ.google_client_id || ''} onChange={e => setI('google_client_id', e.target.value)} placeholder="Google OAuth Client ID" className={adminInput} /></Field>
         </div>
@@ -233,7 +234,7 @@ export default function AdminSettings() {
         action={saveBtn}>
         <div className="mt-2">
           <Field label="Tavily API key">
-            <input type="password" autoComplete="new-password" value={integ.tavily_api_key || ''} onChange={e => setI('tavily_api_key', e.target.value)}
+            <PasswordInput autoComplete="new-password" value={integ.tavily_api_key || ''} onChange={e => setI('tavily_api_key', e.target.value)}
               placeholder={integ.tavily_key_set ? 'Saved — blank keeps it' : 'Tavily API Key (tvly-...)'} className={adminInput} />
           </Field>
         </div>

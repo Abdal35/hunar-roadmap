@@ -23,11 +23,12 @@ export function Field({ icon, children, eye, compact }) {
 
 export const fieldInputCls = "flex-1 min-w-0 bg-transparent border-0 outline-none text-inherit placeholder:text-[#9CA3AF]";
 
-/** Password input with a show/hide eye (v20 shows the eye icon). */
+/** Password input with a show/hide eye: hidden = eye-off (tedhi line),
+ *  shown = plain eye, Google style. */
 export function PasswordField({ value, onChange, placeholder, required, compact }) {
   const [show, setShow] = useState(false);
   return <Field compact={compact} icon={I.lock({ width: 18, height: 18 })}
-    eye={<button type="button" tabIndex={-1} onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} className="flex cursor-pointer">{I.eye({ width: 18, height: 18 })}</button>}>
+    eye={<button type="button" tabIndex={-1} onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} title={show ? 'Hide password' : 'Show password'} className="flex cursor-pointer hover:text-[#7C3AED] transition-colors">{show ? I.eye({ width: 18, height: 18 }) : I.eyeOff({ width: 18, height: 18 })}</button>}>
     <input value={value} onChange={onChange} type={show ? 'text' : 'password'} required={required} placeholder={placeholder} className={fieldInputCls} />
   </Field>;
 }
@@ -65,7 +66,10 @@ export default function AuthLayout({ title, titleGrad, formTitle, formSub, child
     <div className={`relative z-10 min-h-dvh md:min-h-[100dvh] flex flex-col md:flex-row items-center justify-center gap-3.5 md:gap-12 px-4 md:px-16 pt-3.5 pb-4 ${compact ? 'md:py-6' : 'md:py-10'}`}>
       <div className="text-white text-center md:text-left md:flex-1 md:max-w-[600px] md:self-start md:mt-[34px] pt-1.5 pr-2 pb-2 md:p-[18px_30px_22px_0]" style={{ background: 'radial-gradient(ellipse at left center, rgba(30,27,75,.5), rgba(30,27,75,0) 75%)' }}>
         <span className="inline-block text-center md:text-left">
-          <h1 className="font-serif-display text-[clamp(28px,11vw,48px)] md:text-[88px] font-bold leading-[1.02] tracking-[-1px] mt-2 md:mt-4 whitespace-nowrap" style={{ textShadow: '0 2px 20px rgba(0,0,0,.35)', filter: 'drop-shadow(0 4px 18px rgba(0,0,0,.5))' }}>{title} <span style={{ background: GOLD_GRAD, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>{titleGrad}</span></h1>
+          {/* Long wording (Forgot Password) steps down on desktop so it
+              keeps a clear gap from the box and never touches/goes under
+              it; short wording (Welcome Back, Join Hunar) stays 88px. */}
+          <h1 className={`font-serif-display text-[clamp(28px,11vw,48px)] ${`${title} ${titleGrad}`.length > 13 ? 'md:text-[76px]' : 'md:text-[88px]'} font-bold leading-[1.02] tracking-[-1px] mt-2 md:mt-4 whitespace-nowrap`} style={{ textShadow: '0 2px 20px rgba(0,0,0,.35)', filter: 'drop-shadow(0 4px 18px rgba(0,0,0,.5))' }}>{title} <span style={{ background: GOLD_GRAD, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>{titleGrad}</span></h1>
           <div className="h-1 rounded-full mt-3 md:mt-[22px] w-full" style={{ background: 'linear-gradient(90deg,#FBBF24,#8B5CF6)' }} />
           <p className="text-[15px] md:text-xl font-bold tracking-[2px] md:tracking-[2.5px] mt-2.5 md:mt-[18px]" style={{ textShadow: '0 1px 12px rgba(0,0,0,.6)' }}>Learn. Grow. Succeed.</p>
         </span>

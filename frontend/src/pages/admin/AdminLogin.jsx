@@ -34,7 +34,7 @@ export default function AdminLogin(){
           <label className="block text-sm font-bold mt-4 mb-1.5">Password</label>
           <div className="relative">
             <input value={password} onChange={e=>setPassword(e.target.value)} type={showPw?'text':'password'} required placeholder="Enter your password" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 pr-11 text-[15px]"/>
-            <button type="button" tabIndex={-1} onClick={()=>setShowPw(!showPw)} aria-label={showPw?'Hide password':'Show password'} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] flex cursor-pointer">{I.eye({width:18,height:18})}</button>
+            <button type="button" tabIndex={-1} onClick={()=>setShowPw(!showPw)} aria-label={showPw?'Hide password':'Show password'} title={showPw?'Hide password':'Show password'} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#7C3AED] transition-colors flex cursor-pointer">{showPw?I.eye({width:18,height:18}):I.eyeOff({width:18,height:18})}</button>
           </div>
           {err && <p className="text-red-600 text-sm font-semibold mt-3">{err}</p>}
           <button disabled={busy} className="w-full mt-5 py-3.5 rounded-full text-white font-bold text-base shadow-lg disabled:opacity-60" style={{background:'linear-gradient(135deg,#A78BFA,#7C3AED)'}}>{busy?'Signing in…':'Sign in to admin'}</button>

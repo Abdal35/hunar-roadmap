@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import api from '../../api';
 import I from '../../components/icons';
 import { AdminPage, AdminHeader, StatusPill, SheetClose, sheetHeader, adminCard, btnPrimary } from '../../components/AdminUI';
+import PasswordInput from '../../components/PasswordInput';
 
 // Render helpers: backend values are shown as text only. Anything unexpected
 // (object, array, null) becomes a dash instead of crashing the whole page.
@@ -25,7 +26,7 @@ function UserForm({ initial, submitLabel, onSubmit, onCancel, busy, error }){
     <div><label className={labelCls}>Email</label>
       <input className={inputCls} type="email" value={form.email} onChange={e=>set('email',e.target.value)} required placeholder="user@example.com"/></div>
     <div><label className={labelCls}>{initial.passwordRequired ? 'Password' : 'New password (leave empty to keep current)'}</label>
-      <input className={inputCls} type="password" value={form.password} onChange={e=>set('password',e.target.value)}
+      <PasswordInput className={inputCls} value={form.password} onChange={e=>set('password',e.target.value)}
         required={!!initial.passwordRequired} placeholder="••••••••"/></div>
     <label className="flex items-center gap-2 text-sm font-semibold">
       <input type="checkbox" checked={!!form.is_admin} onChange={e=>set('is_admin',e.target.checked)} className="w-4 h-4 accent-[#7C3AED]"/>

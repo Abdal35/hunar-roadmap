@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import api from '../../api';
 import { AdminPage, AdminHeader } from '../../components/AdminUI';
 import ProviderLogo from '../../components/ProviderLogo';
+import PasswordInput from '../../components/PasswordInput';
 
 const card = 'bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-sm';
 const inputCls = 'w-full bg-[#F5F3FF] dark:bg-white/5 border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3 py-2.5 text-sm outline-none focus:border-[#7C3AED]';
@@ -198,7 +199,7 @@ export default function AdminProviders() {
           </div>
 
           <label className="text-[12px] font-bold text-[#5B6472] dark:text-slate-400 mt-4 mb-1.5 block">API key</label>
-          <input type="password" autoComplete="new-password" className={inputCls} placeholder={p.key_set ? 'Saved — paste a new key to replace it' : 'Paste API key…'} value={keys[p.slug] || ''} onChange={(e) => setKeys((x) => ({ ...x, [p.slug]: e.target.value }))} />
+          <PasswordInput autoComplete="new-password" className={inputCls} placeholder={p.key_set ? 'Saved — paste a new key to replace it' : 'Paste API key…'} value={keys[p.slug] || ''} onChange={(e) => setKeys((x) => ({ ...x, [p.slug]: e.target.value }))} />
           <div className="flex flex-wrap gap-2 mt-3">
             <button className={btnPrimary} disabled={busy['key:' + p.slug] || !(keys[p.slug] || '').trim()} onClick={() => saveKey(p.slug)}>{busy['key:' + p.slug] ? 'Saving…' : 'Save key'}</button>
             <button className={btnGhost} disabled={busy['test:' + p.slug]} onClick={() => test(p.slug)}>{busy['test:' + p.slug] ? 'Testing…' : 'Test'}</button>
@@ -257,7 +258,7 @@ export default function AdminProviders() {
               <input className={inputCls} placeholder="Display name" value={editForm.display_name || ''} onChange={(e) => setEditForm((f) => ({ ...f, display_name: e.target.value }))} />
               <input className={inputCls} placeholder="Model id" value={editForm.model || ''} onChange={(e) => setEditForm((f) => ({ ...f, model: e.target.value }))} />
               <input className={inputCls} placeholder="Base URL" value={editForm.base_url || ''} onChange={(e) => setEditForm((f) => ({ ...f, base_url: e.target.value }))} />
-              <input type="password" autoComplete="new-password" className={inputCls} placeholder="API key — leave blank to keep the saved key" value={editForm.api_key || ''} onChange={(e) => setEditForm((f) => ({ ...f, api_key: e.target.value }))} />
+              <PasswordInput autoComplete="new-password" className={inputCls} placeholder="API key — leave blank to keep the saved key" value={editForm.api_key || ''} onChange={(e) => setEditForm((f) => ({ ...f, api_key: e.target.value }))} />
               <label className="flex items-center gap-2 text-sm font-semibold col-span-1 md:col-span-2">
                 <input type="checkbox" checked={!!editForm.is_active} onChange={(e) => setEditForm((f) => ({ ...f, is_active: e.target.checked }))} /> Enabled
               </label>
@@ -288,7 +289,7 @@ export default function AdminProviders() {
 
           <p className="text-[12px] font-bold text-[#5B6472] dark:text-slate-400 mt-5 mb-2">STEP 2 — Paste the API key and fetch models</p>
           <div className="flex flex-col sm:flex-row gap-2">
-            <input type="password" autoComplete="new-password" className={inputCls + ' flex-1'} placeholder="Paste API key…" value={addKey} onChange={(e) => setAddKey(e.target.value)} />
+            <PasswordInput autoComplete="new-password" className={inputCls} wrapClassName="flex-1" placeholder="Paste API key…" value={addKey} onChange={(e) => setAddKey(e.target.value)} />
             <button className={btnPrimary} disabled={busy.fetch || !addPreset || !addKey.trim()} onClick={fetchModels}>{busy.fetch ? 'Fetching…' : 'Fetch models'}</button>
           </div>
           {fetched && !fetched.ok && <p className="text-[13px] font-semibold text-red-600 dark:text-red-300 mt-2">Could not fetch the model list — {fetched.error}. You can still type the model id manually below.</p>}
@@ -318,7 +319,7 @@ export default function AdminProviders() {
           <input className={inputCls} placeholder="Base URL" value={advForm.base_url} onChange={(e) => setAdvForm((f) => ({ ...f, base_url: e.target.value }))} />
           <input className={inputCls} placeholder="Model id" value={advForm.model} onChange={(e) => setAdvForm((f) => ({ ...f, model: e.target.value }))} />
           <input className={inputCls} placeholder="Display name (optional)" value={advForm.display_name} onChange={(e) => setAdvForm((f) => ({ ...f, display_name: e.target.value }))} />
-          <input type="password" autoComplete="new-password" className={inputCls + ' md:col-span-2'} placeholder="API key" value={advForm.api_key} onChange={(e) => setAdvForm((f) => ({ ...f, api_key: e.target.value }))} />
+          <PasswordInput autoComplete="new-password" className={inputCls} wrapClassName="md:col-span-2" placeholder="API key" value={advForm.api_key} onChange={(e) => setAdvForm((f) => ({ ...f, api_key: e.target.value }))} />
           <div className="md:col-span-2"><button className={btnPrimary} disabled={busy.addAdv} onClick={addAdvanced}>{busy.addAdv ? 'Adding…' : 'Add model'}</button></div>
         </div>}
       </div>}
