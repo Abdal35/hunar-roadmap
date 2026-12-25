@@ -196,15 +196,174 @@ async def tavily_chat_search(conn, query: str):
     return out
 
 
+
+# ---- link relevance / working filter -------------------------------------
+# A roadmap must never carry another field's links (a Physician roadmap
+# once came back with HTML/Python pool links), homepage/channel links,
+# or links that do not open. Fewer related, working links beat more
+# wrong ones. Applied on generation (with a working check) and again
+# on read (sync, no network) so already-saved roadmaps clean up too.
+
+_TECH_TOPIC_MARKERS = ("html", "css", "javascript", "python", "react",
+                       "sql", "programming", "coding", "frontend",
+                       "web development")
+_WRONG_FIELD_HOSTS = ("developer.mozilla.org", "w3schools.com",
+                      "freecodecamp.org", "docs.python.org", "roadmap.sh")
+_WORKING_CACHE = {}
+
+
+def _link_ok(url, label, context, goal):
+    url = (url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return False
+    parsed = urlparse(url)
+    host = parsed.netloc.lower().removeprefix("www.")
+    path = parsed.path or "/"
+    if path in ("", "/"):
+        return False  # homepage, never an exact topic page
+    if "youtube.com" in host and not path.startswith("/watch"):
+        return False  # channel / search / playlist page, not a video
+    text = f"{label or ''} {url}".lower()
+    ctx = (context or "").lower()
+    markers = [m for m in _TECH_TOPIC_MARKERS
+               if re.search(r"(?<![a-z])" + re.escape(m) + r"(?![a-z])", text)]
+    if markers and not any(m in ctx for m in markers):
+        return False  # e.g. an HTML link on an Anatomy day
+    from .groq import _field_key
+    if _field_key(goal) is None and not any(
+            m in ctx for m in _TECH_TOPIC_MARKERS):
+        # Tech pool content leaked onto a non-tech roadmap — by host,
+        # or by source name when the video title was re-labelled with
+        # the day's topic ("Anatomy fundamentals — freeCodeCamp.org
+        # tutorial" is still an HTML video).
+        if host in _WRONG_FIELD_HOSTS:
+            return False
+        if any(src in text for src in ("freecodecamp", "traversy",
+                                        "programming with mosh",
+                                        "w3schools", "mdn")):
+            return False
+    return True
+
+
+def clean_roadmap_links(data: dict, goal: str = "") -> dict:
+    """Drop wrong-field, homepage/channel and duplicate links/videos.
+    Sync and network-free, safe on every roadmap read."""
+    if not isinstance(data, dict):
+        return data
+    goal = goal or data.get("goal") or data.get("title") or ""
+    used = set()
+    for m in data.get("months", []) or []:
+        for w in m.get("weeks", []) or []:
+            for d in w.get("days", []) or []:
+                if not isinstance(d, dict):
+                    continue
+                # Old saved roadmaps: day title repeated the week
+                # heading ("What is HTML: core concepts"). Rename to
+                # the day's own topic on read.
+                wt = (w.get("title") or "").strip()
+                t = (d.get("title") or "").strip()
+                if wt and t.lower().startswith(wt.lower()):
+                    from .groq import day_topic_title
+                    idx = (d.get("day") or 1) - 1
+                    d["title"] = day_topic_title(wt, idx)
+                context = " ".join([goal, d.get("title") or "",
+                                    " ".join(d.get("learn") or [])])
+                links = []
+                for l in d.get("links") or []:
+                    url = (l.get("url") or "").strip()
+                    if url in used:
+                        continue
+                    if _link_ok(url, l.get("label"), context, goal):
+                        links.append(l)
+                        used.add(url)
+                d["links"] = links
+                v = d.get("video") or {}
+                vurl = (v.get("url") or "").strip()
+                if v and (vurl in used or not _link_ok(
+                        vurl, f"{v.get('title','')} {v.get('source','')}",
+                        context, goal)):
+                    d["video"] = None
+                elif vurl:
+                    used.add(vurl)
+    return data
+
+
+async def _url_working(client, url):
+    """False only on a definite dead link (404/410, or a deleted
+    YouTube video via oEmbed). Bot blocks (403/405) and network
+    hiccups keep the link — never drop a good link on a guess."""
+    if url in _WORKING_CACHE:
+        return _WORKING_CACHE[url]
+    ok = True
+    try:
+        host = urlparse(url).netloc.lower()
+        if "youtube.com" in host or "youtu.be" in host:
+            resp = await client.get(
+                "https://www.youtube.com/oembed",
+                params={"url": url, "format": "json"}, timeout=3.5)
+            ok = resp.status_code not in (404, 410)
+        else:
+            resp = await client.head(url, follow_redirects=True, timeout=3.5)
+            if resp.status_code in (404, 410):
+                ok = False
+    except Exception:
+        ok = True
+    _WORKING_CACHE[url] = ok
+    return ok
+
+
+async def _drop_dead_links(data: dict) -> dict:
+    urls = []
+    for m in data.get("months", []) or []:
+        for w in m.get("weeks", []) or []:
+            for d in w.get("days", []) or []:
+                for l in d.get("links") or []:
+                    urls.append(l.get("url"))
+                if (d.get("video") or {}).get("url"):
+                    urls.append(d["video"]["url"])
+    urls = [u for u in dict.fromkeys(urls) if u]
+    if not urls:
+        return data
+    sem = asyncio.Semaphore(24)
+
+    async def check(client, url):
+        async with sem:
+            return url, await _url_working(client, url)
+
+    try:
+        async with httpx.AsyncClient() as client:
+            results = await asyncio.gather(
+                *[check(client, u) for u in urls], return_exceptions=True)
+    except Exception:
+        return data
+    dead = {u for item in results if isinstance(item, tuple)
+            for u, ok in [item] if not ok}
+    if not dead:
+        return data
+    for m in data.get("months", []) or []:
+        for w in m.get("weeks", []) or []:
+            for d in w.get("days", []) or []:
+                d["links"] = [l for l in d.get("links") or []
+                              if l.get("url") not in dead]
+                if (d.get("video") or {}).get("url") in dead:
+                    d["video"] = None
+    return data
+
+
 async def enrich_roadmap_links(conn, data: dict, goal: str = "") -> dict:
     """Replace each day's links/video with live-searched exact-topic ones.
 
-    Mutates and returns data. Days whose search fails or returns nothing
-    keep their existing (curated pool) links. No-op without a key.
+    Mutates and returns data. Wrong-field/homepage/duplicate links are
+    always cleaned out and dead links dropped, key or no key. Days
+    whose search fails keep their existing links only if those links
+    are actually related to the roadmap.
     """
-    key = tavily_key(conn)
-    if not key or not isinstance(data, dict):
+    if not isinstance(data, dict):
         return data
+    clean_roadmap_links(data, goal)
+    key = tavily_key(conn)
+    if not key:
+        return await _drop_dead_links(data)
     days = []
     for m in data.get("months", []) or []:
         for w in m.get("weeks", []) or []:
@@ -279,4 +438,5 @@ async def enrich_roadmap_links(conn, data: dict, goal: str = "") -> dict:
             d["video"] = hit["video"]
         if (d.get("video") or {}).get("url"):
             used.add(d["video"]["url"])
-    return data
+    clean_roadmap_links(data, goal)
+    return await _drop_dead_links(data)

@@ -25,6 +25,11 @@ export default function Home(){
   const isGuest=!getToken(); const [settings]=useSettings(); const showSuggestions=settings.suggest!==false;
   const user=getUser(); const name=user ? (user.name||'there').split(' ')[0] : '';
   const [msgs,setMsgs]=useState([]); const [input,setInput]=useState('');
+  // Synchronous mirror of the typing box: rapid stop -> tap must read the
+  // LATEST box text (incl. words just committed by stopVoice), never a
+  // stale render-state value that would lose or duplicate words.
+  const inputValueRef=useRef('');
+  const setInputText=(v)=>{ inputValueRef.current=v; setInput(v); };
   const [generating,setGenerating]=useState(false); const [buildingRoadmap,setBuildingRoadmap]=useState(false); const [rot,setRot]=useState(0);
   const [engaging,setEngaging]=useState([]); const [roadmapReady,setRoadmapReady]=useState(null);
   const [historyOpen,setHistoryOpen]=useState(false); const [threads,setThreads]=useState([]);
@@ -74,6 +79,9 @@ export default function Home(){
   const voiceSkipRef=useRef(0);           // results to ignore after a manual edit while listening
   const voiceResultCountRef=useRef(0);
   const voiceRestartTimerRef=useRef(null);
+  const voiceWatchdogRef=useRef(null);   // restarts a recogniser that never starts / hangs
+  const voiceStartedRef=useRef(false);   // current run's onstart has fired
+  const voiceInstantEndsRef=useRef(0);   // consecutive runs that died instantly, hearing nothing
   const voiceFailRef=useRef(0);
   const voiceSessionRef=useRef(0);       // increments per mic session; late results from an old session are ignored
   const voiceDiscardRef=useRef(false); // true after send: late transcript must not refill the box
@@ -88,9 +96,11 @@ export default function Home(){
     if(!discard){
       const heard=[voiceBaseRef.current,voiceCommittedRef.current,voiceInstanceFinalRef.current,voiceInterimRef.current]
         .map(s=>(s||'').trim()).filter(Boolean).join(' ');
-      if(heard) setInput(heard.charAt(0).toUpperCase()+heard.slice(1));
+      if(heard) setInputText(heard.charAt(0).toUpperCase()+heard.slice(1));
     }
     if(voiceRestartTimerRef.current){ clearTimeout(voiceRestartTimerRef.current); voiceRestartTimerRef.current=null; }
+    if(voiceWatchdogRef.current){ clearTimeout(voiceWatchdogRef.current); voiceWatchdogRef.current=null; }
+    voiceStartedRef.current=false;
     const r=recogRef.current; recogRef.current=null; voiceRunRef.current+=1; setMic(false);
     if(r){
       // The old recogniser takes a moment to actually end. Starting a new
@@ -99,14 +109,21 @@ export default function Home(){
       // "second prompt sometimes does not record" bug. Track the ending
       // recogniser so the next start queues behind its onend instead.
       voiceEndingRef.current=r;
-      r.onerror=null;
+      r.onerror=null; r.onstart=null;
       r.onend=()=>{ if(voiceEndingRef.current!==r) return; voiceEndingRef.current=null;
         if(voiceEndTimerRef.current){ clearTimeout(voiceEndTimerRef.current); voiceEndTimerRef.current=null; }
         const pending=voicePendingStartRef.current; voicePendingStartRef.current=null; if(pending) pending(); };
+      // If onend never arrives, a stale "ending" recogniser must not
+      // block or delay the next tap: clear it (and run any queued start)
+      // after a short fallback.
+      if(voiceEndTimerRef.current) clearTimeout(voiceEndTimerRef.current);
+      voiceEndTimerRef.current=setTimeout(()=>{ voiceEndTimerRef.current=null; if(voiceEndingRef.current!==r) return; voiceEndingRef.current=null;
+        const pending=voicePendingStartRef.current; voicePendingStartRef.current=null; if(pending) pending(); },600);
       try{ r.stop(); }catch(e){ try{ r.abort(); }catch(err){} }
     } };
   useEffect(()=>()=>{ voiceWantRef.current=false; voicePendingStartRef.current=null;
     if(voiceRestartTimerRef.current) clearTimeout(voiceRestartTimerRef.current);
+    if(voiceWatchdogRef.current) clearTimeout(voiceWatchdogRef.current);
     if(voiceEndTimerRef.current) clearTimeout(voiceEndTimerRef.current);
     try{ recogRef.current?.abort(); }catch(e){} },[]);
   const [deletingId,setDeletingId]=useState(null);
@@ -181,7 +198,7 @@ export default function Home(){
     const msg=(text||input).trim(); if(!msg||generating) return;
     stopVoice(true); // sending ends the voice prompt — the next one starts fresh
     const quote=!text&&replyTo?replyTo.text:null;
-    setInput(''); setReplyTo(null); setMenuMsg(null); setError(''); setRoadmapReady(null); setShowProfileCard(false);
+    setInputText(''); setReplyTo(null); setMenuMsg(null); setError(''); setRoadmapReady(null); setShowProfileCard(false);
     const wasComplete=profileComplete;
     const next=[...msgs,{role:'user',text:msg,...(quote?{quote}:{})}]; setMsgs(next);
     setGenerating(true); setBuildingRoadmap(isRoadmapRequest(msg)); const startedAt=Date.now();
@@ -247,14 +264,19 @@ export default function Home(){
     // Whatever is already in the box is the start of this prompt — new
     // dictation appends to it instead of replacing it.
     const session=++voiceSessionRef.current;
-    voiceBaseRef.current=input.trim();
+    // Base text from the synchronous ref, not render state: on a rapid
+    // stop -> tap the state may not have caught up with the words
+    // stopVoice just committed, and dictation must continue exactly
+    // where the prompt left off.
+    voiceBaseRef.current=inputValueRef.current.trim();
     voiceCommittedRef.current=''; voiceInstanceFinalRef.current='';
-    voiceSkipRef.current=0; voiceResultCountRef.current=0; voiceFailRef.current=0; voiceDiscardRef.current=false;
-    // Language follows the user: Urdu (script or Roman Urdu words) in the
-    // box / saved preference -> ur-PK, otherwise English -> en-US.
-    const saved=(()=>{try{return localStorage.getItem('hunar_voice_lang')}catch(e){return null}})();
+    voiceSkipRef.current=0; voiceResultCountRef.current=0; voiceFailRef.current=0; voiceInstantEndsRef.current=0; voiceDiscardRef.current=false;
+    // Language: English (en-US) by default. Urdu (ur-PK) ONLY when the
+    // box already contains Urdu script or Roman Urdu words. A saved
+    // preference / browser language must never trap English dictation
+    // in ur-PK, where English words get missed or garbled.
     const romanUrdu=/\b(mujhe|mujy|mera|meri|hai|hain|karo|ker|bana|bna|chahiye|roadmap bana|seekhna|sikhna|kaise|kaisy|kya|aur|nahi|theek)\b/i;
-    let lang=/[\u0600-\u06FF]/.test(input)||romanUrdu.test(input)?'ur-PK':(saved||((navigator.language||'').startsWith('ur')?'ur-PK':'en-US'));
+    let lang=/[\u0600-\u06FF]/.test(voiceBaseRef.current)||romanUrdu.test(voiceBaseRef.current)?'ur-PK':'en-US';
     const toRoman=(t)=>{ if(!/[\u0600-\u06FF]/.test(t)) return t;
       const words={'مجھے':'mujhe','میرا':'mera','میری':'meri','ہے':'hai','ہیں':'hain','کرو':'karo','بناؤ':'banao','بنا':'bana','چاہیے':'chahiye','روڈ':'road','میپ':'map','سیکھنا':'seekhna','کیسے':'kaise','کیا':'kya','اور':'aur','نہیں':'nahi','ٹھیک':'theek','میں':'mein','کو':'ko','کا':'ka','کی':'ki','کے':'ke','سے':'se','پر':'par','بھی':'bhi','اب':'ab','یہ':'yeh','وہ':'woh','ایک':'ek','تین':'teen','مہینے':'mahine','مہینہ':'mahina','ہفتے':'hafte','دن':'din','سال':'saal','ویب':'web','ڈویلپر':'developer','ڈیٹا':'data','تجزیہ':'tajziya','انگریزی':'English','اردو':'Urdu','مجھ':'mujh','ہونا':'hona','بنا':'bana','بنانا':'banana','کرنا':'karna','کر':'kar','دیں':'dein','دو':'do','بتاؤ':'batao','بتائیں':'batayein'};
       const chars={'ا':'a','آ':'aa','ب':'b','پ':'p','ت':'t','ٹ':'t','ث':'s','ج':'j','چ':'ch','ح':'h','خ':'kh','د':'d','ڈ':'d','ذ':'z','ر':'r','ڑ':'r','ز':'z','ژ':'zh','س':'s','ش':'sh','ص':'s','ض':'z','ط':'t','ظ':'z','ع':'','غ':'gh','ف':'f','ق':'q','ک':'k','گ':'g','ل':'l','م':'m','ن':'n','ں':'n','و':'o','ہ':'h','ھ':'h','ء':'','ی':'i','ے':'e','ؤ':'o','ئ':'i','َ':'a','ِ':'i','ُ':'u','ّ':'','ْ':''};
@@ -304,25 +326,85 @@ export default function Home(){
       // after stop/resume ("what are you doing" ... "what are you
       // feeling") must append, not be eaten as a repeat.
       const dictated=joinParts(voiceCommittedRef.current,voiceInstanceFinalRef.current,interim);
-      setInput(capitalise([voiceBaseRef.current,dictated].map(s=>(s||'').trim()).filter(Boolean).join(' ')));
+      setInputText(capitalise([voiceBaseRef.current,dictated].map(s=>(s||'').trim()).filter(Boolean).join(' ')));
     };
     const startRecognition=()=>{
       if(!voiceWantRef.current||session!==voiceSessionRef.current) return;
       if(voiceEndingRef.current){
-        // Old recogniser still ending: start the instant it finishes
-        // (queued in stopVoice's onend), with a short fallback so a
-        // missing onend can never leave the mic dead.
+        // Old recogniser still ending after a manual stop: start the
+        // instant it finishes (queued in stopVoice's onend). The fallback
+        // timer armed in stopVoice guarantees a missing onend can never
+        // leave the mic dead; arm one here too if somehow none is running.
         voicePendingStartRef.current=startRecognition;
-        if(voiceEndTimerRef.current) clearTimeout(voiceEndTimerRef.current);
-        voiceEndTimerRef.current=setTimeout(()=>{ voiceEndingRef.current=null; voicePendingStartRef.current=null; startRecognition(); },400);
+        if(!voiceEndTimerRef.current){
+          voiceEndTimerRef.current=setTimeout(()=>{ voiceEndTimerRef.current=null; voiceEndingRef.current=null;
+            const pending=voicePendingStartRef.current; voicePendingStartRef.current=null; if(pending) pending(); },400);
+        }
         return;
       }
       const run=++voiceRunRef.current;
       const r=new SR(); recogRef.current=r;
       r.lang=lang; r.interimResults=true; r.maxAlternatives=3; r.continuous=!/Android/i.test(navigator.userAgent);
       voiceInstanceFinalRef.current=''; voiceInterimRef.current=''; voiceSkipRef.current=0; voiceResultCountRef.current=0;
+      voiceStartedRef.current=false;
+      let gotResult=false; let erroredAt=0;
+      const startedAt=Date.now(); let lastActivity=startedAt;
       const stale=()=>session!==voiceSessionRef.current||run!==voiceRunRef.current;
-      r.onresult=(e)=>{ if(voiceDiscardRef.current||stale()) return; voiceFailRef.current=0; voiceResultCountRef.current=e.results.length;
+      const clearWatchdog=()=>{ if(voiceWatchdogRef.current){ clearTimeout(voiceWatchdogRef.current); voiceWatchdogRef.current=null; } };
+      // Restart delay after a run ends. A normal silence end (the
+      // recogniser listened for a few seconds) or any heard word means
+      // restart IMMEDIATELY, synchronously — on Android (continuous=false)
+      // every millisecond of restart gap eats the first words of the next
+      // sentence. Only consecutive instant deaths (ended <2s, heard
+      // nothing — or a recogniser that never started / hung) back off,
+      // and after repeated failures the user gets a clear error instead
+      // of a silently dead mic.
+      const restartDelay=(forceFailure=false)=>{
+        if(!forceFailure&&(gotResult||Date.now()-startedAt>2000)){ voiceInstantEndsRef.current=0; return 0; }
+        voiceInstantEndsRef.current+=1;
+        const n=voiceInstantEndsRef.current;
+        if(n>=6) return -1;
+        return n<=2?0:Math.min(300*Math.pow(2,n-3),3000);
+      };
+      const restartOrGiveUp=(forceFailure=false)=>{
+        const delay=restartDelay(forceFailure);
+        if(delay<0){ stopVoice(); setError('Voice input keeps stopping on this device — please tap the mic and try again.'); return; }
+        if(delay===0) startRecognition();
+        else voiceRestartTimerRef.current=setTimeout(startRecognition,delay);
+      };
+      const commitRun=()=>{
+        voiceCommittedRef.current=joinParts(voiceCommittedRef.current,voiceInstanceFinalRef.current,voiceInterimRef.current);
+        voiceInstanceFinalRef.current=''; voiceInterimRef.current='';
+      };
+      // Watchdog: while the user wants to listen, a recogniser that never
+      // starts (no onstart), hangs after an error with no onend, or goes
+      // silent for a long stretch must not leave a dead mic behind a
+      // pulsing icon. Abort it and restart; heard words stay committed.
+      const armWatchdog=()=>{
+        clearWatchdog();
+        voiceWatchdogRef.current=setTimeout(()=>{
+          if(stale()||!voiceWantRef.current) return;
+          const now=Date.now();
+          const dead=!voiceStartedRef.current&&now-startedAt>=2000;
+          const hungAfterError=!!erroredAt&&now-erroredAt>=1200;
+          const silentTooLong=voiceStartedRef.current&&now-lastActivity>=12000;
+          if(dead||hungAfterError||silentTooLong){
+            voiceRunRef.current+=1; // this run's late events are ignored
+            commitRun();
+            if(recogRef.current===r) recogRef.current=null;
+            r.onresult=null; r.onend=null; r.onerror=null; r.onstart=null;
+            try{ r.abort(); }catch(e){}
+            // A long healthy silence is not a failure: restart at once.
+            // Never-started / hung counts toward backoff + final error.
+            restartOrGiveUp(dead||hungAfterError);
+            return;
+          }
+          armWatchdog();
+        },500);
+      };
+      r.onstart=()=>{ if(stale()) return; voiceStartedRef.current=true; lastActivity=Date.now(); };
+      r.onresult=(e)=>{ if(voiceDiscardRef.current||stale()) return; voiceFailRef.current=0; voiceInstantEndsRef.current=0;
+        gotResult=true; erroredAt=0; lastActivity=Date.now(); voiceResultCountRef.current=e.results.length;
         let finalText=''; let interimText='';
         for(let i=voiceSkipRef.current;i<e.results.length;i++){
           const res=e.results[i];
@@ -334,46 +416,49 @@ export default function Home(){
         const conv=(t)=>cleanSegment(lang==='ur-PK'?toRoman(t):t);
         voiceInstanceFinalRef.current=conv(finalText);
         voiceInterimRef.current=conv(interimText);
+        // Interim words appear in the box as they are spoken.
         showTranscript(voiceInterimRef.current);
-        const heard=finalText+interimText;
-        try{ localStorage.setItem('hunar_voice_lang', /[\u0600-\u06FF]/.test(heard)||romanUrdu.test(conv(heard))?'ur-PK':'en-US'); }catch(err){}
       };
       const endRun=()=>{
-        if(stale()) return; voiceRunRef.current+=1;
+        if(stale()) return; voiceRunRef.current+=1; clearWatchdog(); voiceStartedRef.current=false;
         // The recogniser stopped by itself (silence / pause). If the user
-        // has not tapped stop, keep listening: commit this run's final
-        // words and restart fast — a long restart gap eats the first
-        // words of the next sentence, and thinking time never ends it.
-        voiceCommittedRef.current=joinParts(voiceCommittedRef.current,voiceInstanceFinalRef.current,voiceInterimRef.current);
-        voiceInstanceFinalRef.current=''; voiceInterimRef.current='';
+        // has not tapped stop, keep listening: commit this run's words
+        // and restart synchronously, in this same tick — a timer gap
+        // here is exactly where the next sentence's first words vanish,
+        // and thinking time never ends listening.
+        commitRun();
         if(recogRef.current===r) recogRef.current=null;
         if(!voiceWantRef.current){ if(!voiceDiscardRef.current) showTranscript(''); return; }
-        voiceRestartTimerRef.current=setTimeout(startRecognition,60);
+        restartOrGiveUp();
       };
       r.onend=endRun;
       r.onerror=(e)=>{
         if(stale()||!voiceWantRef.current||e?.error==='aborted') return; // manual stop: silent
-        if(e?.error==='no-speech'){
-          // Silence: onend normally restarts. If Android never sends
-          // onend after no-speech, restart ourselves so listening
-          // (and the next words) are not lost.
-          setTimeout(()=>{ if(!stale()&&voiceWantRef.current&&recogRef.current===r) endRun(); },350);
-          return;
-        }
-        if(e?.error==='language-not-supported'&&lang!=='en-US'){ lang='en-US'; return; } // onend restarts in English
-        if(e?.error==='network'&&voiceFailRef.current<3){ voiceFailRef.current+=1; return; } // brief drop: onend restarts
+        if(e?.error==='no-speech'){ endRun(); return; } // silence: restart right now, never auto-off
+        if(e?.error==='language-not-supported'&&lang!=='en-US'){ lang='en-US'; erroredAt=Date.now(); return; } // onend (or watchdog) restarts in English
+        if(e?.error==='network'&&voiceFailRef.current<3){ voiceFailRef.current+=1; erroredAt=Date.now(); return; } // brief drop: onend (or watchdog) restarts
         stopVoice();
         if(e?.error==='not-allowed'||e?.error==='service-not-allowed') setError('Microphone permission is blocked in your browser. Tap the lock icon in the address bar, allow Microphone for this site, then try again.');
         else if(e?.error==='audio-capture') setError('No microphone was found on this device.');
         else if(e?.error==='network') setError('Voice input needs internet for speech recognition. Check your connection and try again.');
         else setError('Voice input stopped \u2014 please try again.');
       };
+      armWatchdog();
       try{ r.start(); }
-      catch(err){ // recogniser not ready yet: retry fast while user still wants to listen
+      catch(err){
+        if(err&&err.name==='InvalidStateError'){
+          // Already started — not a failure, and not a reason to churn
+          // recognisers. The watchdog still guards against it never
+          // producing anything.
+          voiceStartedRef.current=true; lastActivity=Date.now(); return;
+        }
+        clearWatchdog();
         if(recogRef.current===r) recogRef.current=null;
-        voiceFailRef.current+=1;
-        if(voiceWantRef.current&&voiceFailRef.current<10) voiceRestartTimerRef.current=setTimeout(startRecognition,120);
-        else if(voiceWantRef.current){ stopVoice(); setError('Voice input could not start — please try again.'); }
+        voiceRunRef.current+=1;
+        if(!voiceWantRef.current) return;
+        const delay=restartDelay(true);
+        if(delay<0){ stopVoice(); setError('Voice input could not start — please try again.'); return; }
+        voiceRestartTimerRef.current=setTimeout(startRecognition,Math.max(delay,150));
       }
     };
     setError(''); voiceWantRef.current=true; setMic(true); startRecognition();
@@ -501,7 +586,7 @@ export default function Home(){
           // Typing while listening edits the same prompt: the edited text
           // becomes the base and dictation continues appending after it.
           if(voiceWantRef.current){ voiceBaseRef.current=v.trim(); voiceCommittedRef.current=''; voiceInstanceFinalRef.current=''; voiceSkipRef.current=voiceResultCountRef.current; }
-          setInput(v); }} placeholder={replyTo?"Type your reply...":"Tell me your goal..."} className="chat-input flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[15px] outline-none border-none shadow-none focus:ring-0"/>
+          setInputText(v); }} placeholder={replyTo?"Type your reply...":"Tell me your goal..."} className="chat-input flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[15px] outline-none border-none shadow-none focus:ring-0"/>
         <div className="relative shrink-0" ref={modelRef}>
           <button type="button" onClick={()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setModelOpen(!modelOpen); setPlusOpen(false); }} title="Switch model" aria-label="Switch model" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.sparkles({width:20,height:20})}</button>
           {modelOpen && <div className="absolute bottom-[52px] max-md:-right-[106px] md:right-0 w-[min(300px,calc(100vw-32px))] md:w-[270px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">

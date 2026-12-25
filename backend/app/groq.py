@@ -37,21 +37,21 @@ _GOAL_RESOURCES = [
                  "url": "https://docs.python.org/3/tutorial/introduction.html"},
                 {"label": "freeCodeCamp — Python",
                  "url": "https://www.freecodecamp.org/learn/scientific-computing-with-python/"}]}),
-    (("javascript", "js", "node", "react", "next"),
+    (("javascript", "node", "react", "next.js", "typescript"),
      {"video": {"title": 'JavaScript Crash Course For Beginners', "source": 'Traversy Media',
                 "duration": '~1.5 hrs', "url": 'https://www.youtube.com/watch?v=hdI2bqOjy3c'},
       "links": [{"label": "MDN — JavaScript guide",
                  "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Introduction"},
                 {"label": "W3Schools — JavaScript Tutorial",
                  "url": "https://www.w3schools.com/js/js_intro.asp"}]}),
-    (("data", "sql", "analyst", "scientist", "excel"),
+    (("data", "sql", "excel", "statistics"),
      {"video": {"title": 'SQL Tutorial - Full Database Course for Beginners', "source": 'freeCodeCamp.org',
                 "duration": '~4 hrs', "url": 'https://www.youtube.com/watch?v=HXV3zeQKqGY'},
       "links": [{"label": "W3Schools — SQL Tutorial",
                  "url": "https://www.w3schools.com/sql/sql_intro.asp"},
                 {"label": "freeCodeCamp — Data Analysis",
                  "url": "https://www.freecodecamp.org/learn/data-analysis-with-python/"}]}),
-    (("machine learning", "ml", "ai ", "ai engineer", "deep learning"),
+    (("machine learning", "ai engineer", "deep learning", "artificial intelligence"),
      {"video": {"title": 'TensorFlow 2.0 Complete Course - Python Neural Networks for Beginners', "source": 'freeCodeCamp.org',
                 "duration": '~7 hrs', "url": 'https://www.youtube.com/watch?v=tPYj3fFJGjk'},
       "links": [{"label": "scikit-learn — user guide",
@@ -131,26 +131,31 @@ _GOAL_RESOURCES = [
                  "url": "https://roadmap.sh/product-manager"}]}),
 ]
 
-_DEFAULT_RESOURCE = {
-    "video": {"title": 'Learn Python - Full Course for Beginners', "source": 'freeCodeCamp.org',
-              "duration": '~4.5 hrs', "url": "https://www.youtube.com/watch?v=rfscVS0vtbw"},
-    "links": [{"label": "freeCodeCamp — Responsive Web Design",
-               "url": "https://www.freecodecamp.org/learn/responsive-web-design/"},
-              {"label": "roadmap.sh — Frontend",
-               "url": "https://roadmap.sh/frontend"}],
-}
+def _keyword_hit(text: str, keywords) -> bool:
+    """Whole-word/phrase keyword match. Plain substring matching put
+    wrong-field links on roadmaps: "scientist" matched the data pool
+    (Chemistry Scientist got SQL links) and "js" matched inside words."""
+    g = (text or "").lower()
+    return any(re.search(r"(?<![a-z0-9])" + re.escape(k.strip()) +
+                         r"(?![a-z0-9])", g) for k in keywords)
 
 
 def resource_for_goal(goal: str) -> dict:
-    """The real video + reading links for a goal (by keyword), or the
-    generic freeCodeCamp / roadmap.sh pair when nothing matches. Returns
+    """The real video + reading links for a goal (by keyword). A goal
+    in no known field (Physician, Chef, ...) gets NO pool resource —
+    it used to get a Python video and web-design links, which is worse
+    than none: live search (Tavily) fills real topic links when a key
+    is configured, and fewer related links beat wrong ones. Returns
     fresh copies so callers can safely mutate them."""
     import copy
-    g = (goal or "").lower()
+    if _keyword_hit(goal, ("react native", "flutter")):
+        for keywords, res in _GOAL_RESOURCES:
+            if "flutter" in keywords:
+                return copy.deepcopy(res)
     for keywords, res in _GOAL_RESOURCES:
-        if any(k in g for k in keywords):
+        if _keyword_hit(goal, keywords):
             return copy.deepcopy(res)
-    return copy.deepcopy(_DEFAULT_RESOURCE)
+    return {"video": None, "links": []}
 
 
 # ---- distinct per-day content ----------------------------------------------
@@ -1301,7 +1306,10 @@ def links_for_day(goal: str, absolute_day: int) -> list:
     in the same week share a link, and repeats only start once the whole
     pool has been used. Returns fresh copies."""
     import copy
-    pool = _FIELD_LINK_POOLS.get(_field_key(goal), _FIELD_LINK_POOLS["default"])
+    field = _field_key(goal)
+    if field is None:
+        return []  # unknown field: no pool links, never another field's
+    pool = _FIELD_LINK_POOLS[field]
     start = (2 * (absolute_day - 1)) % len(pool)
     return [copy.deepcopy(pool[start]),
             copy.deepcopy(pool[(start + 1) % len(pool)])]
@@ -1309,17 +1317,22 @@ def links_for_day(goal: str, absolute_day: int) -> list:
 _FIELD_KEYWORDS = {
     "web": ("web", "html", "css", "frontend", "full stack", "full-stack"),
     "python": ("python", "django", "flask", "fastapi"),
-    "javascript": ("javascript", "js", "node", "react", "next"),
-    "data": ("data", "sql", "analyst", "scientist", "excel"),
+    "javascript": ("javascript", "node", "react", "next.js", "typescript"),
+    "data": ("data", "sql", "excel", "statistics"),
 }
 
 
-def _field_key(goal: str) -> str:
-    g = (goal or "").lower()
+def _field_key(goal: str):
+    """The curated-pool field for a goal, or None when the goal is in
+    no known field. None used to fall through to a "default" pool that
+    was really the web pool — a Physician roadmap came back with HTML
+    videos and MDN/Python links. Unknown fields now get no pool
+    links/video at all; Tavily live search fills real topic links
+    when configured."""
     for key, keywords in _FIELD_KEYWORDS.items():
-        if any(k in g for k in keywords):
+        if _keyword_hit(goal, keywords):
             return key
-    return "default"
+    return None
 
 
 def video_for_day(goal: str, absolute_day: int) -> dict:
@@ -1327,7 +1340,10 @@ def video_for_day(goal: str, absolute_day: int) -> dict:
     number, so no two days in the same week share a video. Returns a fresh
     copy. The title is made topic-specific by the caller."""
     import copy
-    pool = _FIELD_VIDEO_POOLS.get(_field_key(goal), _FIELD_VIDEO_POOLS["default"])
+    field = _field_key(goal)
+    if field is None:
+        return None  # unknown field: no pool video, never another field's
+    pool = _FIELD_VIDEO_POOLS[field]
     return copy.deepcopy(pool[(absolute_day - 1) % len(pool)])
 
 
@@ -1412,6 +1428,52 @@ _FIELD_DAY_TOPICS = {
 }
 
 
+_TOPIC_STOPWORDS = {
+    "what", "is", "are", "the", "a", "an", "and", "or", "of", "to", "for",
+    "in", "on", "with", "your", "you", "introduction", "intro", "basics",
+    "basic", "fundamentals", "overview", "getting", "started", "guide",
+    "complete", "course", "learn", "learning", "become", "becoming",
+    "foundations", "foundation", "core", "concepts", "tools", "setup",
+    "hands-on", "practice", "intermediate", "skills", "real", "projects",
+    "project", "advanced", "topics", "portfolio", "review", "deep",
+    "dive", "best", "practices", "capstone", "final",
+}
+
+
+def topic_keyword(name: str) -> str:
+    """The one most distinctive word of a module/week name, used to
+    name a day's own topic WITHOUT repeating the whole week heading
+    inside the day title ("What is HTML" -> day "HTML fundamentals",
+    never "What is HTML: core concepts")."""
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z0-9+#.]*", name or "")
+             if w.lower() not in _TOPIC_STOPWORDS]
+    if not words:
+        words = re.findall(r"[A-Za-z][A-Za-z0-9+#.]*", name or "") or ["Topic"]
+    k = max(words, key=len)
+    return k if k.isupper() else k[0].upper() + k[1:]
+
+
+# A day's own topic, phrased around the module keyword only.
+_DAY_TOPIC_PATTERNS = [
+    "{k} fundamentals", "Key terms in {k}", "{k} in practice",
+    "Worked examples in {k}", "Common {kl} mistakes to avoid",
+    "Hands-on {kl} exercise", "Real-world {kl} examples",
+    "{k} step by step", "{k} practice drills", "{k} mini project",
+    "{k} review and recap", "Advanced {kl} techniques",
+    "{k} case study", "{k} portfolio piece", "{k} self-test",
+]
+
+
+def day_topic_title(module_name: str, index: int) -> str:
+    k = topic_keyword(module_name)
+    pat = _DAY_TOPIC_PATTERNS[index % len(_DAY_TOPIC_PATTERNS)]
+    cycle = index // len(_DAY_TOPIC_PATTERNS)
+    title = pat.format(k=k, kl=k.lower())
+    if cycle:
+        title += f" (part {cycle + 1})"
+    return title
+
+
 def day_topic_for(goal: str, absolute_day: int, week_topic: str) -> str:
     """The specific heading for one day. Known fields use their hand-written
     progression (in learning order); anything else falls back to the week
@@ -1428,15 +1490,11 @@ def day_topic_for(goal: str, absolute_day: int, week_topic: str) -> str:
         suffix = {1: " — advanced", 2: " — in depth", 3: " — mastery"}.get(
             cycle, f" — part {cycle + 1}")
         return f"{base}{suffix}"
-    # Generic fallback: the week topic plus a day angle that shifts with the
-    # absolute day, so no two days share a heading.
-    angles = [
-        "Introduction", "Core ideas", "Hands-on practice", "Build it yourself",
-        "Common patterns", "Going deeper", "Mini project",
-    ]
-    angle = angles[(absolute_day - 1) % len(angles)]
-    week_no = (absolute_day - 1) // 7 + 1
-    return f"{week_topic}: {angle} (Week {week_no})"
+    # Generic fallback: the day's own topic around the week topic's
+    # keyword — the week heading itself is never repeated inside the
+    # day title. The angle shifts with the absolute day so headings
+    # stay unique.
+    return day_topic_title(week_topic, absolute_day - 1)
 
 
 def distinct_day(goal: str, week_topic: str, week_no: int, absolute_day: int,
@@ -1446,8 +1504,9 @@ def distinct_day(goal: str, week_topic: str, week_no: int, absolute_day: int,
     assignment specific to that day's topic."""
     topic = day_topic_for(goal, absolute_day, week_topic)
     video = video_for_day(goal, absolute_day)
-    video = dict(video)
-    video["title"] = f"{topic} — {video['source']} tutorial"
+    if video:
+        video = dict(video)
+        video["title"] = f"{topic} — {video['source']} tutorial"
     return {
         "day": absolute_day,
         "title": topic,

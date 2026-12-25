@@ -27,9 +27,10 @@ def _week_days(goal, topic, week_no, start_day, resource, detailed_days=None):
             d["day"] = start_day + i
             if not d.get("video"):
                 v = video_for_day(goal, start_day + i)
-                v = dict(v)
-                v["title"] = f"{d.get('title', topic)} — {v['source']} tutorial"
-                d["video"] = v
+                if v:
+                    v = dict(v)
+                    v["title"] = f"{d.get('title', topic)} — {v['source']} tutorial"
+                    d["video"] = v
             if not d.get("links"):
                 d["links"] = links_for_day(goal, start_day + i)
             if not d.get("learn"):

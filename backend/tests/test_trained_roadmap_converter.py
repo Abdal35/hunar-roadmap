@@ -62,8 +62,9 @@ def test_every_day_complete_and_distinct():
     assert len(set(titles)) == len(titles)
     for d in days:
         assert d["learn"] and d["assignment"]
-        assert d["video"] and d["video"].get("url")
-        assert d["links"]
+        # Product Manager is in no curated pool field: no wrong-field
+        # pool video/links (Tavily fills real ones when configured).
+        assert not d.get("video") and not d.get("links")
     assert days[-1]["assignment"] == SAMPLE["final_project"]
 
 

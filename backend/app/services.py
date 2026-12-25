@@ -9,7 +9,7 @@ from .groq import (_weeks_from_duration, build_template_roadmap, distinct_day,
                    resource_for_goal, slugify)
 from .llm import ProviderAuthError, generate_roadmap_via_llm, llm_available
 from .duration import extract_duration, parse_duration_weeks
-from .search import enrich_roadmap_links, tavily_configured
+from .search import clean_roadmap_links, enrich_roadmap_links, tavily_configured
 
 
 def normalize_goal(goal: str) -> str:
@@ -476,6 +476,8 @@ def task_done_map(conn, user_id: int, day_no: int):
 def build_today(conn, user_id: int):
     slug, day_no = get_current_day(conn, user_id)
     roadmap = get_roadmap(conn, slug) if slug else None
+    if roadmap:
+        clean_roadmap_links(roadmap)
     entry = find_day_entry(roadmap, day_no) if roadmap else None
     if entry is None:
         # No roadmap yet (brand-new account): show NOTHING fake. No default

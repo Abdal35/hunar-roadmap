@@ -17,7 +17,7 @@ import time
 import httpx
 
 from . import providers as prov
-from .groq import links_for_day, slugify, video_for_day
+from .groq import day_topic_title, links_for_day, slugify, video_for_day
 
 CLAUDE_VERSION = "2023-06-01"
 
@@ -408,14 +408,25 @@ def _ensure_complete_days(months, goal):
     for m in months or []:
         for w in m.get("weeks", []) or []:
             for d in w.get("days", []) or []:
+                # A day title is that day's own topic only — never the
+                # week heading repeated inside it ("What is HTML:
+                # core concepts"). Strip a week-title prefix if the
+                # model put one there.
+                wt = (w.get("title") or "").strip()
+                t = (d.get("title") or "").strip()
+                if wt and t.lower().startswith(wt.lower()):
+                    rest = t[len(wt):].lstrip(" :—-–|").strip()
+                    if rest:
+                        d["title"] = rest[0].upper() + rest[1:]
                 title = d.get("title") or "Practice"
                 if not d.get("learn"):
                     d["learn"] = [f"{title} — key ideas", f"{title} — worked examples"]
                 if not d.get("video"):
                     v = video_for_day(goal, d.get("day") or 1)
-                    v = dict(v)
-                    v["title"] = f"{title} — {v['source']} tutorial"
-                    d["video"] = v
+                    if v:  # unknown field: leave empty, never wrong-field
+                        v = dict(v)
+                        v["title"] = f"{title} — {v['source']} tutorial"
+                        d["video"] = v
                 if not d.get("links"):
                     d["links"] = links_for_day(goal, d.get("day") or 1)
                 if not d.get("assignment"):
@@ -486,7 +497,8 @@ async def generate_roadmap_via_llm(conn, goal, level="Beginner", duration="2 mon
         '"video": {"title": "...", "source": "...", "duration": "...", "url": "https://..."}, '
         '"links": [{"label": "...", "url": "https://..."}, {"label": "...", "url": "https://..."}], '
         '"assignment": "...", "detail": true}]}]}]}'
-        "\nRules: EVERY day of EVERY week must be complete — a title, 2-3 'learn' points "
+        "\nRules: a day title is ONLY that day's own topic — never repeat "
+        "or include the week title inside a day title. EVERY day of EVERY week must be complete — a title, 2-3 'learn' points "
         "(what to learn), a 'video' with a real title, source and URL, 2 'links' with real "
         "labels and URLs, and a concrete 'assignment'. Never leave a day with only a title. "
         "DISTINCTNESS (very important): every week must have a DIFFERENT title, specific to "
@@ -765,20 +777,31 @@ def convert_trained_roadmap(data, goal, level, duration, weeks_n):
     summary = data.get("summary") or {}
     days = []
     day_no = 0
+    seen_titles = set()
     for m, count in zip(modules, counts):
         name = m["name"].strip()
         why = (m.get("why") or "").strip()
         for j in range(count):
             day_no += 1
             focus = _DAY_FOCUSES[j % len(_DAY_FOCUSES)]
-            cycle = j // len(_DAY_FOCUSES)
-            title = f"{name}: {focus}" + (f" (part {cycle + 1})" if cycle else "")
+            # Day title = that day's own topic only. The week heading
+            # (module name) must not be repeated inside it — a week
+            # called "What is HTML" has days like "HTML fundamentals",
+            # never "What is HTML: core concepts".
+            title = day_topic_title(name, j)
+            if title in seen_titles:  # same keyword in two modules
+                n = 2
+                while f"{title} (part {n})" in seen_titles:
+                    n += 1
+                title = f"{title} (part {n})"
+            seen_titles.add(title)
             days.append({
                 "day": day_no,
                 "title": title,
+                "_module": name,
                 "learn": [f"{name} — {focus}",
                           why or f"Why {name} matters for a {goal}"],
-                "assignment": (f"Practise {name} ({focus}) with a small "
+                "assignment": (f"Practise {title} with a small "
                                "exercise and save your work."),
                 "detail": True,
             })
@@ -788,7 +811,10 @@ def convert_trained_roadmap(data, goal, level, duration, weeks_n):
     for wi in range(weeks_n):
         chunk = days[wi * 7:(wi + 1) * 7]
         # Week title = the module most of this week belongs to.
-        week_title = chunk[0]["title"].split(":")[0] if chunk else f"Week {wi + 1}"
+        week_title = chunk[0].pop("_module", None) if chunk else None
+        week_title = week_title or f"Week {wi + 1}"
+        for d in chunk:
+            d.pop("_module", None)
         weeks.append({"week": wi + 1, "title": week_title, "days": chunk})
     months = []
     for wi, w in enumerate(weeks):
