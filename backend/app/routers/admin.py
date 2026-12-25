@@ -678,6 +678,15 @@ def create_custom_model(body: CustomModelCreate, admin: dict = Depends(require_a
     display_name = (body.display_name or "").strip() or model
     conn = connect()
     try:
+        # Never create a duplicate of an existing model (same base URL
+        # + same model id) — return the existing row instead. This
+        # stops a second Hunar appearing beside the auto-connected one.
+        existing = conn.execute(
+            "SELECT * FROM custom_models WHERE lower(rtrim(base_url, '/')) = ? "
+            "AND lower(model) = ?",
+            (base_url.rstrip("/").lower(), model.lower())).fetchone()
+        if existing is not None:
+            return prov.custom_model_public(existing)
         slug = _unique_slug(conn, display_name)
         conn.execute(
             """INSERT INTO custom_models
@@ -744,10 +753,16 @@ def update_custom_model(slug: str, body: CustomModelUpdate, admin: dict = Depend
 def delete_custom_model(slug: str, admin: dict = Depends(require_admin)):
     conn = connect()
     try:
-        if prov.get_custom_model(conn, slug) is None:
+        row = prov.get_custom_model(conn, slug)
+        if row is None:
             raise HTTPException(status_code=404, detail="Custom model not found")
+        was_active = (prov.get_setting(conn, "active_provider", "")
+                      == f"{prov.CUSTOM_PREFIX}{slug}")
+        # Remember the deletion so auto-connect/auto-register never
+        # recreates a Hunar row the admin deliberately removed.
+        prov.note_custom_model_deleted(conn, row)
         conn.execute("DELETE FROM custom_models WHERE slug = ?", (slug,))
-        if prov.get_active_provider_id(conn) == f"{prov.CUSTOM_PREFIX}{slug}":
+        if was_active:
             prov.set_active_provider_id(conn, prov.DEFAULT_PROVIDER)
         conn.commit()
         return {"ok": True}

@@ -143,3 +143,103 @@ def test_startup_wires_auto_connect():
     c = conn()
     assert len(hf_rows(c)) == 1
     c.close()
+
+
+def _clear_hunar(c):
+    c.execute("DELETE FROM custom_models WHERE lower(display_name) IN ('hunar', 'hunar pro') OR slug LIKE 'hunar%' OR lower(base_url) LIKE '%hf.space%'")
+    c.execute("DELETE FROM settings WHERE key = ? OR key LIKE ?",
+              (prov.HF_AUTO_CONNECT_DONE_SETTING,
+               prov.LOCAL_AUTO_REGISTER_DONE_PREFIX + "%"))
+    c.commit()
+
+
+def _insert(c, slug, name, model, base_url):
+    c.execute(
+        "INSERT INTO custom_models (slug, provider, model, display_name, "
+        "base_url, api_key_encrypted, is_active, status, last_error, "
+        "created_at) VALUES (?, 'custom', ?, ?, ?, ?, 1, 'unknown', '', ?)",
+        (slug, model, name, base_url, encrypt_key("k"), db.now_iso()))
+    c.commit()
+
+
+def test_hf_plus_local_duplicate_collapses_to_one_hf_hunar():
+    # Live-site state Muhammad saw: HF Hunar + local Qwen Hunar both
+    # showing. Startup must keep the HF one and remove the local one,
+    # and the local one must never come back.
+    c = conn()
+    _clear_hunar(c)
+    _insert(c, "hunar", "Hunar", "hunar",
+            "https://abdal35-hunar-model.hf.space")
+    _insert(c, "hunar-model-1-7b-v5", "Hunar", "Qwen 3-1.7B",
+            "http://localhost:8001/v1")
+    prov.set_active_provider_id(c, "groq")
+    prov.ensure_local_hunar_model(c)
+    prov.ensure_hf_hunar_model(c)
+    rows = prov._hunar_rows(c)
+    assert len(rows) == 1 and rows[0]["slug"] == "hunar", [r["slug"] for r in rows]
+    # Restart / chat model list: local duplicate does not return.
+    prov.ensure_local_hunar_model(c)
+    prov.ensure_hf_hunar_model(c)
+    assert [m["label"] for m in prov.list_chat_models(c)].count("Hunar") == 1
+    assert len(prov._hunar_rows(c)) == 1
+    c.close()
+
+
+def test_admin_deleted_hf_hunar_never_comes_back():
+    c = conn()
+    _clear_hunar(c)
+    prov.ensure_hf_hunar_model(c)
+    assert len(hf_rows(c)) == 1
+    row = hf_rows(c)[0]
+    prov.note_custom_model_deleted(c, row)
+    c.execute("DELETE FROM custom_models WHERE slug = ?", (row["slug"],))
+    c.commit()
+    prov.ensure_hf_hunar_model(c)
+    prov.ensure_local_hunar_model(c)
+    assert len(prov._hunar_rows(c)) == 0
+    c.close()
+
+
+def test_no_hf_row_created_beside_existing_hunar():
+    c = conn()
+    _clear_hunar(c)
+    _insert(c, "hunar-model-1-7b-v5", "Hunar", "Qwen 3-1.7B",
+            "http://localhost:8001/v1")
+    prov.ensure_hf_hunar_model(c)
+    assert len(hf_rows(c)) == 0
+    assert len(prov._hunar_rows(c)) == 1
+    # Admin deletes the local one -> HF auto-connect may now connect,
+    # and the local one stays deleted.
+    local = prov.get_custom_model(c, "hunar-model-1-7b-v5")
+    prov.note_custom_model_deleted(c, local)
+    c.execute("DELETE FROM custom_models WHERE slug = 'hunar-model-1-7b-v5'")
+    c.commit()
+    prov.ensure_local_hunar_model(c)
+    assert prov.get_custom_model(c, "hunar-model-1-7b-v5") is None
+    prov.ensure_hf_hunar_model(c)
+    rows = prov._hunar_rows(c)
+    assert len(rows) == 1 and "hf.space" in rows[0]["base_url"]
+    c.close()
+
+
+def test_duplicate_hf_rows_collapse_to_one():
+    c = conn()
+    _clear_hunar(c)
+    _insert(c, "hunar", "Hunar", "hunar",
+            "https://abdal35-hunar-model.hf.space")
+    _insert(c, "hunar-hf", "Hunar", "hunar",
+            "https://abdal35-hunar-model.hf.space")
+    prov.ensure_hf_hunar_model(c)
+    assert len(hf_rows(c)) == 1
+    c.close()
+
+
+if __name__ == "__main__":
+    import inspect
+    _names = [n for n, f in globals().items()
+              if n.startswith("test_") and callable(f)]
+    _names.sort(key=lambda n: inspect.getsourcelines(globals()[n])[1])
+    for _name in _names:
+        globals()[_name]()
+        print("PASS", _name)
+    print("all HF auto-connect tests passed")

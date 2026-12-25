@@ -88,6 +88,15 @@ HF_HUNAR_BASE_URL = "https://abdal35-hunar-model.hf.space"
 HF_HUNAR_MODEL = "hunar"
 HF_HUNAR_LABEL = "Hunar"
 
+# One-time auto-registration markers (settings table). Auto-connect may
+# create the Hunar provider ONCE; after that the admin's choice wins —
+# if the admin deletes it, startup must never bring it back, and a
+# second Hunar row (manual, HF, or local) must never be created beside
+# an existing one.
+HF_AUTO_CONNECT_DONE_SETTING = "hf_hunar_auto_connect_done"
+LOCAL_AUTO_REGISTER_DONE_PREFIX = "local_hunar_auto_register_done:"
+LOCAL_HUNAR_SLUGS = ("hunar-model-1-7b-v5", "hunar-model-4b-v5")
+
 
 # ---- settings --------------------------------------------------------------
 
@@ -278,6 +287,53 @@ def resolve_active_provider(conn) -> dict:
     return resolve_provider(conn, get_active_provider_id(conn))
 
 
+def _is_hunar_row(row) -> bool:
+    """True for any row that already represents our trained model:
+    named Hunar/Hunar Pro, a hunar* slug, or pointing at an HF Space."""
+    if row is None:
+        return False
+    name = (row["display_name"] or "").strip().lower()
+    slug = (row["slug"] or "").strip().lower()
+    base = (row["base_url"] or "").strip().lower()
+    return (name in ("hunar", "hunar pro") or slug.startswith("hunar")
+            or "hf.space" in base)
+
+
+def _hunar_rows(conn) -> list:
+    return [r for r in conn.execute(
+        "SELECT * FROM custom_models ORDER BY created_at, slug").fetchall()
+        if _is_hunar_row(r)]
+
+
+def _hf_hunar_rows(conn) -> list:
+    return conn.execute(
+        "SELECT * FROM custom_models WHERE lower(base_url) LIKE ? "
+        "ORDER BY created_at, slug",
+        ("%abdal35-hunar-model.hf.space%",)).fetchall()
+
+
+def note_custom_model_deleted(conn, row) -> None:
+    """Remember an admin deletion of an auto-registered Hunar row so
+    startup auto-connect/auto-register never recreates it. The admin
+    can still add the model back by hand at any time."""
+    if row is None:
+        return
+    slug = (row["slug"] or "").strip().lower()
+    base = (row["base_url"] or "").strip().lower()
+    if slug in LOCAL_HUNAR_SLUGS:
+        # Local row deleted: it stays deleted, but the HF Hunar may
+        # still auto-connect (it is the one that should show).
+        set_setting(conn, LOCAL_AUTO_REGISTER_DONE_PREFIX + slug, "1")
+    elif _is_hunar_row(row):
+        # HF / manual Hunar deleted: no Hunar row comes back on its
+        # own, neither the HF one nor the local one.
+        set_setting(conn, HF_AUTO_CONNECT_DONE_SETTING, "1")
+        for local_slug in LOCAL_HUNAR_SLUGS:
+            set_setting(conn, LOCAL_AUTO_REGISTER_DONE_PREFIX + local_slug, "1")
+    if "hf.space" in base:
+        set_setting(conn, HF_AUTO_CONNECT_DONE_SETTING, "1")
+
+
 def ensure_local_hunar_model(conn) -> None:
     """Register our own trained models so they show in Admin Providers and
     the chat model switcher on a fresh/local install too.
@@ -285,7 +341,14 @@ def ensure_local_hunar_model(conn) -> None:
     v5 models (Qwen3-1.7B on port 8001, Qwen3-4B on port 8002) register
     ONLY when their trained adapter folder really exists (or an env URL
     points at a running server) — never show a model that is not there.
-    Never overwrites an existing row or changes the active provider."""
+    Never overwrites an existing row or changes the active provider.
+    Registration is one-time per slug: once registered (or once any
+    other Hunar row, e.g. the HF auto-connect one, exists) it is never
+    created again, so an admin deletion sticks and the model switcher
+    never shows two Hunar entries. On Render the adapter files are in
+    the repo but no local model server runs there, so the localhost
+    row is not registered there at all (the HF Hunar is the one shown);
+    an explicit env URL still registers it."""
     try:
         from pathlib import Path
         from .db import now_iso
@@ -308,10 +371,9 @@ def ensure_local_hunar_model(conn) -> None:
             has_adapter = adapter.exists() or bool(
                 list(adapter_dir.glob("adapter_model.safetensors.part*")))
             base_url = (os.environ.get(env_name) or "").strip()
-            if not base_url and not has_adapter:
-                continue
             existing = get_custom_model(conn, slug)
             if existing is not None:
+                set_setting(conn, LOCAL_AUTO_REGISTER_DONE_PREFIX + slug, "1")
                 # Rename already-registered rows to the final names
                 # shown to users (Hunar / Qwen 3-1.7B and
                 # Hunar Pro / Qwen 3-4B).
@@ -321,12 +383,34 @@ def ensure_local_hunar_model(conn) -> None:
                         "UPDATE custom_models SET display_name = ?, "
                         "model = ? WHERE slug = ?", (label, model_id, slug))
                 continue
+            # One-time only: the admin deleted it (or it was already
+            # registered once) — never bring it back.
+            if get_setting(conn, LOCAL_AUTO_REGISTER_DONE_PREFIX + slug):
+                continue
+            if not base_url and not has_adapter:
+                continue
+            # Render: repo carries the adapter but no local server runs
+            # there; the HF auto-connect Hunar is the one that shows.
+            if not base_url and os.environ.get("RENDER"):
+                continue
+            # Another Hunar row already exists (HF auto-connect or a
+            # manual one) — never add a second Hunar beside it. The
+            # 4B "Hunar Pro" is a different model, so it may still
+            # register beside the 1.7B Hunar.
+            others = [r for r in _hunar_rows(conn) if r["slug"] != slug]
+            if label == "Hunar" and others:
+                continue
+            if label == "Hunar Pro" and any(
+                    (r["display_name"] or "").strip().lower() == "hunar pro"
+                    for r in others):
+                continue
             conn.execute(
                 "INSERT OR IGNORE INTO custom_models (slug, provider, model, "
                 "display_name, base_url, api_key_encrypted, is_active, status, "
                 "last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'unknown', '', ?)",
                 (slug, "custom", model_id, label,
                  base_url or default_url, encrypt_key("hunar"), now_iso()))
+            set_setting(conn, LOCAL_AUTO_REGISTER_DONE_PREFIX + slug, "1")
         conn.commit()
     except Exception:
         pass
@@ -350,39 +434,84 @@ def _active_provider_usable(conn) -> bool:
 
 
 def ensure_hf_hunar_model(conn) -> None:
-    """Auto-connect our trained Hunar model on Hugging Face.
+    """Auto-connect our trained Hunar model on Hugging Face — once.
 
-    At startup: if no provider row points at the HF Space yet, create
-    one (Hunar / https://abdal35-hunar-model.hf.space / model "hunar"),
-    taking the HF token from the HF_TOKEN env var when set. Then make
-    it the active provider ONLY when nothing usable is active already
-    (fresh install / seeded Groq default with no key) — a provider the
-    admin activated themselves is never changed. An existing HF row is
-    never duplicated and its stored key is never overwritten; a missing
-    key is filled from HF_TOKEN when that env var appears later. A row
-    the admin disabled stays disabled."""
+    At startup: if no Hunar provider row exists at all (no HF row, no
+    manual Hunar, no local Hunar), create one (Hunar /
+    https://abdal35-hunar-model.hf.space / model "hunar"), taking the
+    HF token from the HF_TOKEN env var when set. Creation is one-time:
+    a settings marker records that auto-connect already ran, so if the
+    admin deletes the row it never comes back on restart — the admin
+    can re-add it by hand. Then make it the active provider ONLY when
+    nothing usable is active already (fresh install / seeded Groq
+    default with no key) — a provider the admin activated themselves
+    is never changed. An existing HF row is never duplicated (extra
+    rows pointing at the same Space are removed, keeping the active /
+    key-holding one) and its stored key is never overwritten; a
+    missing key is filled from HF_TOKEN when that env var appears
+    later. A row the admin disabled stays disabled. When the HF Hunar
+    is present, a leftover local (localhost) Hunar row is removed so
+    exactly one Hunar — the HF one — shows and stays connected."""
     try:
         from .db import now_iso
         token = (os.environ.get("HF_TOKEN") or "").strip()
-        row = conn.execute(
-            "SELECT * FROM custom_models "
-            "WHERE lower(base_url) LIKE ?", ("%abdal35-hunar-model.hf.space%",)
-        ).fetchone()
-        if row is None:
+        rows = _hf_hunar_rows(conn)
+        row = None
+        if rows:
+            raw_active = (get_setting(conn, "active_provider", "") or "").strip().lower()
+            def _keep_rank(r):
+                return (
+                    0 if raw_active == f"{CUSTOM_PREFIX}{r['slug']}" else 1,
+                    0 if decrypt_key(r["api_key_encrypted"] or "") else 1,
+                    0 if r["is_active"] else 1,
+                )
+            rows_sorted = sorted(rows, key=_keep_rank)
+            row = rows_sorted[0]
+            for extra in rows_sorted[1:]:
+                conn.execute("DELETE FROM custom_models WHERE slug = ?",
+                             (extra["slug"],))
+            set_setting(conn, HF_AUTO_CONNECT_DONE_SETTING, "1")
+            # Exactly one Hunar: the HF one stays connected and the
+            # local (localhost) duplicate is removed, never to return.
+            for local_slug in LOCAL_HUNAR_SLUGS:
+                local = get_custom_model(conn, local_slug)
+                if local is None:
+                    continue
+                if (local["display_name"] or "").strip().lower() != "hunar":
+                    continue
+                conn.execute("DELETE FROM custom_models WHERE slug = ?",
+                             (local_slug,))
+                set_setting(conn,
+                            LOCAL_AUTO_REGISTER_DONE_PREFIX + local_slug, "1")
+                if raw_active == f"{CUSTOM_PREFIX}{local_slug}":
+                    set_setting(conn, "active_provider",
+                                f"{CUSTOM_PREFIX}{row['slug']}")
+            if token and not decrypt_key(row["api_key_encrypted"] or ""):
+                conn.execute(
+                    "UPDATE custom_models SET api_key_encrypted = ? WHERE slug = ?",
+                    (encrypt_key(token), row["slug"]))
+        else:
+            if get_setting(conn, HF_AUTO_CONNECT_DONE_SETTING):
+                # Auto-connect already ran once and the admin deleted
+                # the row — admin's choice wins, never recreate it.
+                conn.commit()
+                return
+            if _hunar_rows(conn):
+                # A Hunar row already exists (local or manual) — never
+                # create a second one beside it.
+                conn.commit()
+                return
             conn.execute(
                 "INSERT OR IGNORE INTO custom_models (slug, provider, model, "
                 "display_name, base_url, api_key_encrypted, is_active, status, "
                 "last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'unknown', '', ?)",
                 (HF_HUNAR_SLUG, "custom", HF_HUNAR_MODEL, HF_HUNAR_LABEL,
                  HF_HUNAR_BASE_URL, encrypt_key(token), now_iso()))
+            set_setting(conn, HF_AUTO_CONNECT_DONE_SETTING, "1")
             row = get_custom_model(conn, HF_HUNAR_SLUG)
             if row is None:
                 conn.commit()
                 return
-        elif token and not decrypt_key(row["api_key_encrypted"] or ""):
-            conn.execute(
-                "UPDATE custom_models SET api_key_encrypted = ? WHERE slug = ?",
-                (encrypt_key(token), row["slug"]))
         if row["is_active"] and not _active_provider_usable(conn):
             set_setting(conn, "active_provider",
                         f"{CUSTOM_PREFIX}{row['slug']}")
