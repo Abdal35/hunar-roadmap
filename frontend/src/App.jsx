@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Link, Outlet } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, Link, Outlet, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './theme';
-import { getToken, isAdmin, startSessionGuard } from './api';
+import { clearAuth, getToken, isAdmin, startSessionGuard } from './api';
 import Shell from './components/Shell';
 import AdminShell from './components/AdminShell';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -48,11 +48,26 @@ function RequireAdmin(){
   if(!isAdmin()) return <AdminAccessRequired/>;
   return <ErrorBoundary><Outlet/></ErrorBoundary>;
 }
+function AdminLeaveGuard(){
+  // Strict admin session: leaving the admin panel for anywhere else
+  // (Back to user app, browser back, any user page) logs the admin
+  // out — re-entering the panel asks for admin login again. Moving
+  // between admin pages and refreshing inside the panel keep it.
+  const {pathname}=useLocation();
+  const prev=useRef(pathname);
+  useEffect(()=>{
+    const from=prev.current;
+    if(from.startsWith('/admin') && from!=='/admin/login'
+       && !pathname.startsWith('/admin') && isAdmin()) clearAuth();
+    prev.current=pathname;
+  },[pathname]);
+  return null;
+}
 function UserShell(){ return <Shell onNew={()=>window.dispatchEvent(new Event('hunar:newchat'))}/> }
 
 export default function App(){
   useEffect(()=>{ startSessionGuard() },[]);
-  return <ThemeProvider><ErrorBoundary><BrowserRouter><Routes>
+  return <ThemeProvider><ErrorBoundary><BrowserRouter><AdminLeaveGuard/><Routes>
     <Route path="/login" element={<GuestOnly><Login/></GuestOnly>}/>
     <Route path="/register" element={<GuestOnly><Register/></GuestOnly>}/>
     <Route path="/forgot-password" element={<ForgotPassword/>}/>

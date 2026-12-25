@@ -7,7 +7,7 @@ export default function AdminLogin(){
   const [err,setErr]=useState(''); const [busy,setBusy]=useState(false); const [showPw,setShowPw]=useState(false);
   const submit=async(e)=>{ e.preventDefault(); setErr(''); setBusy(true);
     try{
-      const d=await api.login(username,password);
+      const d=await api.adminLogin(username,password);
       const u=d.user||{};
       if(!(u.is_admin===true || u.is_staff===true || u.role==='admin')){ setErr('Not an admin account — this account cannot enter the admin panel.'); setBusy(false); return }
       saveAuth(d.token,u); let dest='/admin'; try{ const c=await api.authConfig(); if(c.site?.admin_default_page) dest=c.site.admin_default_page }catch{} nav(dest);

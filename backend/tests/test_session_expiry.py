@@ -182,6 +182,26 @@ def test_data_survives_expiry_and_returns_on_login():
     assert len(threads) >= 1, threads
 
 
+def test_admin_login_rejects_non_admin():
+    c = client()
+    # Regular user's correct password on the admin login: no token.
+    r = c.post("/api/auth/login", json={
+        "identifier": "alice1", "password": "alicepass",
+        "admin_only": True})
+    assert r.status_code == 403, r.text
+    assert "token" not in r.json()
+    # The same credentials still work on the user login.
+    r = c.post("/api/auth/login", json={
+        "identifier": "alice1", "password": "alicepass"})
+    assert r.status_code == 200, r.text
+    # And the admin still signs in through the admin login.
+    r = c.post("/api/auth/login", json={
+        "identifier": "Admin", "password": "AdminPass123!",
+        "admin_only": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["is_admin"] is True
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

@@ -8,9 +8,10 @@
 // site the idle deadline slides via POST /auth/refresh; once idle too
 // long (or past the cap) the session is cleared and login is asked
 // again. Expiry never deletes account/roadmap/data — those stay in the
-// database and return on the next login. Admin tokens live only in
-// sessionStorage, so closing the admin tab/browser logs the admin out;
-// user tokens use localStorage but still expire as above. Tokens from
+// database and return on the next login. ALL tokens (user and admin)
+// live only in sessionStorage: closing the tab/browser ends the
+// session and the next visit asks for login, while a refresh in the
+// same tab keeps it. Tokens from
 // before session expiry existed have no auth_time and are treated as
 // expired, so an old always-logged-in session ends immediately.
 function decodeToken(token){
@@ -27,12 +28,15 @@ function tokenValid(token){
   return p.exp>now && p.abs_exp>now;
 }
 function storedAuth(){
-  // Admin session (sessionStorage) first, then user session.
-  for(const store of [sessionStorage,localStorage]){
-    const token=store.getItem('hunar_token');
-    if(token) return {store,token};
+  // Session lives in sessionStorage only (tab close = logout). Any
+  // token left in localStorage by the old always-logged-in behaviour
+  // is removed, never honoured.
+  if(localStorage.getItem('hunar_token')){
+    localStorage.removeItem('hunar_token');
+    localStorage.removeItem('hunar_user');
   }
-  return null;
+  const token=sessionStorage.getItem('hunar_token');
+  return token?{store:sessionStorage,token}:null;
 }
 export function getToken(){
   const found=storedAuth();
@@ -46,12 +50,9 @@ export function getUser(){
   try{ return JSON.parse(found.store.getItem('hunar_user')||'null') }catch{ return null }
 }
 export function saveAuth(token,user){
-  const admin=!!(user && (user.is_admin===true || user.is_staff===true || user.role==='admin'));
-  const store=admin?sessionStorage:localStorage;
-  const other=admin?localStorage:sessionStorage;
-  other.removeItem('hunar_token'); other.removeItem('hunar_user');
-  store.setItem('hunar_token',token);
-  if(user) store.setItem('hunar_user',JSON.stringify(user));
+  localStorage.removeItem('hunar_token'); localStorage.removeItem('hunar_user');
+  sessionStorage.setItem('hunar_token',token);
+  if(user) sessionStorage.setItem('hunar_user',JSON.stringify(user));
 }
 export function clearAuth(){
   for(const store of [sessionStorage,localStorage]){
@@ -140,6 +141,7 @@ const j=(b)=>({method:'POST',body:JSON.stringify(b)});
 export const api={
   register:(name,username,email,password)=>req('/auth/register',{...j({name,username,email,password})}),
   login:(identifier,password)=>req('/auth/login',{...j({identifier,password})}),
+  adminLogin:(identifier,password)=>req('/auth/login',{...j({identifier,password,admin_only:true})}),
   me:()=>req('/auth/me'),
   authConfig:()=>req('/auth/config'),
   forgotPassword:(email)=>req('/auth/forgot-password',{...j({email})}),

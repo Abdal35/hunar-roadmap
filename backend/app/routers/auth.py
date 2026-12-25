@@ -45,6 +45,9 @@ class LoginIn(BaseModel):
     identifier: str | None = Field(default=None, max_length=254)
     email: str | None = Field(default=None, max_length=254)  # legacy alias
     password: str = Field(max_length=256)
+    # Admin login page sets this: only an admin account may sign in
+    # there — a regular user's correct password gets no token at all.
+    admin_only: bool = False
 
 
 
@@ -195,6 +198,10 @@ def login(body: LoginIn, request: Request):
                 f"Wrong username or password. {tries_left} "
                 f"tr{'ies' if tries_left != 1 else 'y'} left."))
         _clear_failed_logins(conn, key, ip)
+        if body.admin_only and not user.get("is_admin"):
+            raise HTTPException(status_code=403, detail=(
+                "Not an admin account — this account cannot enter "
+                "the admin panel."))
         return _auth_response(user)
     finally:
         conn.close()
