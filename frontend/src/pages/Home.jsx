@@ -67,6 +67,7 @@ export default function Home(){
   const voiceBaseRef=useRef('');          // box text before this mic session
   const voiceCommittedRef=useRef('');     // final text from earlier recogniser runs in this session
   const voiceInstanceFinalRef=useRef(''); // final text from the current recogniser run
+  const voiceInterimRef=useRef('');       // latest interim words of the current run
   const voiceSkipRef=useRef(0);           // results to ignore after a manual edit while listening
   const voiceResultCountRef=useRef(0);
   const voiceRestartTimerRef=useRef(null);
@@ -232,24 +233,65 @@ export default function Home(){
       const chars={'ا':'a','آ':'aa','ب':'b','پ':'p','ت':'t','ٹ':'t','ث':'s','ج':'j','چ':'ch','ح':'h','خ':'kh','د':'d','ڈ':'d','ذ':'z','ر':'r','ڑ':'r','ز':'z','ژ':'zh','س':'s','ش':'sh','ص':'s','ض':'z','ط':'t','ظ':'z','ع':'','غ':'gh','ف':'f','ق':'q','ک':'k','گ':'g','ل':'l','م':'m','ن':'n','ں':'n','و':'o','ہ':'h','ھ':'h','ء':'','ی':'i','ے':'e','ؤ':'o','ئ':'i','َ':'a','ِ':'i','ُ':'u','ّ':'','ْ':''};
       return t.split(/\s+/).map(w=>words[w]||[...w].map(c=>chars[c]??c).join('')).join(' ');
     };
-    const joinParts=(...parts)=>parts.map(x=>(x||'').trim()).filter(Boolean).join(' ');
+    // Transcription cleanup (free browser recognition, no paid API):
+    // pick the most confident alternative, fix common domain spellings
+    // (road map -> roadmap), tidy spacing/punctuation and capitalise
+    // sentence starts — words themselves are never invented or changed.
+    const cleanSegment=(t)=>{
+      let out=(t||'').replace(/\s+/g,' ').trim();
+      const fixes=[[/\broad\s+map\b/gi,'roadmap'],[/\byou\s+tube\b/gi,'YouTube'],
+        [/\bwhats\s+app\b/gi,'WhatsApp'],[/\bjava\s+script\b/gi,'JavaScript'],
+        [/\btype\s+script\b/gi,'TypeScript'],[/\bdata\s+base\b/gi,'database'],
+        [/\bweb\s+site\b/gi,'website'],[/\bsoft\s+ware\b/gi,'software']];
+      for(const [re,rep] of fixes) out=out.replace(re,rep);
+      out=out.replace(/\s+([,.!?;:])/g,'$1').replace(/([,.!?;:])(\S)/g,'$1 $2');
+      return out;
+    };
+    const capitalise=(t)=>t.replace(/(^|[.!?]\s+)([a-z])/g,(m,pre,c)=>pre+c.toUpperCase());
+    // Join dictation segments without repeating words: after an
+    // auto-restart the recogniser sometimes repeats the last words, so
+    // an overlapping start (2+ words, or one long word) is dropped.
+    const joinParts=(...parts)=>{
+      let out='';
+      for(const raw of parts){
+        let part=(raw||'').trim(); if(!part) continue;
+        if(!out){ out=part; continue; }
+        const prevWords=out.toLowerCase().replace(/[^a-z0-9\s]/gi,'').split(/\s+/).filter(Boolean);
+        const partWords=part.split(/\s+/);
+        const partLower=partWords.map(w=>w.toLowerCase().replace(/[^a-z0-9]/gi,''));
+        let drop=0;
+        for(let k=Math.min(prevWords.length,partLower.length);k>=1;k--){
+          if(prevWords.slice(-k).join(' ')===partLower.slice(0,k).join(' ')){
+            if(k>=2||partLower[0].length>=4) drop=k;
+            break;
+          }
+        }
+        part=partWords.slice(drop).join(' ');
+        if(part) out+=' '+part;
+      }
+      return out;
+    };
     const showTranscript=(interim)=>{
-      setInput(joinParts(voiceBaseRef.current,voiceCommittedRef.current,voiceInstanceFinalRef.current,interim));
+      setInput(capitalise(joinParts(voiceBaseRef.current,voiceCommittedRef.current,voiceInstanceFinalRef.current,interim)));
     };
     const startRecognition=()=>{
       if(!voiceWantRef.current) return;
       const r=new SR(); recogRef.current=r;
       r.lang=lang; r.interimResults=true; r.continuous=!/Android/i.test(navigator.userAgent);
-      voiceInstanceFinalRef.current=''; voiceSkipRef.current=0; voiceResultCountRef.current=0;
+      voiceInstanceFinalRef.current=''; voiceInterimRef.current=''; voiceSkipRef.current=0; voiceResultCountRef.current=0;
       r.onresult=(e)=>{ if(voiceDiscardRef.current||session!==voiceSessionRef.current) return; voiceFailRef.current=0; voiceResultCountRef.current=e.results.length;
         let finalText=''; let interimText='';
         for(let i=voiceSkipRef.current;i<e.results.length;i++){
           const res=e.results[i];
-          if(res.isFinal) finalText+=res[0].transcript; else interimText+=res[0].transcript;
+          // Most confident alternative wins (better spelling accuracy).
+          let best=res[0];
+          for(let a=1;a<res.length;a++) if((res[a].confidence||0)>(best.confidence||0)) best=res[a];
+          if(res.isFinal) finalText+=' '+best.transcript; else interimText+=' '+best.transcript;
         }
-        const conv=(t)=>lang==='ur-PK'?toRoman(t):t;
+        const conv=(t)=>cleanSegment(lang==='ur-PK'?toRoman(t):t);
         voiceInstanceFinalRef.current=conv(finalText);
-        showTranscript(conv(interimText));
+        voiceInterimRef.current=conv(interimText);
+        showTranscript(voiceInterimRef.current);
         const heard=finalText+interimText;
         try{ localStorage.setItem('hunar_voice_lang', /[\u0600-\u06FF]/.test(heard)||romanUrdu.test(conv(heard))?'ur-PK':'en-US'); }catch(err){}
       };
@@ -257,8 +299,8 @@ export default function Home(){
         // The recogniser stopped by itself (silence / pause). If the user
         // has not tapped stop, keep listening: commit this run's final
         // words and restart — thinking time never ends dictation.
-        voiceCommittedRef.current=joinParts(voiceCommittedRef.current,voiceInstanceFinalRef.current);
-        voiceInstanceFinalRef.current='';
+        voiceCommittedRef.current=joinParts(voiceCommittedRef.current,voiceInstanceFinalRef.current,voiceInterimRef.current);
+        voiceInstanceFinalRef.current=''; voiceInterimRef.current='';
         if(recogRef.current===r) recogRef.current=null;
         if(!voiceWantRef.current) return;
         voiceRestartTimerRef.current=setTimeout(startRecognition,250);
