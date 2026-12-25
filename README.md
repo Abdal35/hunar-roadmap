@@ -258,12 +258,12 @@ already works. Planned directions for future versions:
 
 | Area | Future functionality | Benefit |
 |---|---|---|
-| 🤖 Model | Larger **Hunar Pro (Qwen3-4B)** model, trained the same way | Deeper understanding and richer roadmap detail |
-| 🤖 Model | **Roman Urdu replies** (understands Roman Urdu today, answers in English) | Full conversation in the user's own language |
+| 💼 Careers | **Live job-market data** — a separate Jobs page showing jobs related to the user's profile | Learning connected directly to real hiring |
+| 🏆 Motivation | **Certificate** for every user who completes their roadmap | Visible reward and proof of finishing |
+| 🗣️ Language | Model replies in **Urdu and Roman Urdu** too — full conversation, not English only | Users learn in the language they are comfortable in |
+| 🤖 Model | **Further training** — a larger, better Hunar model (Hunar Pro, Qwen3-4B) | Deeper understanding and richer roadmap detail |
 | 📚 Learning | Adaptive roadmap — quiz scores reshape upcoming days automatically | Plan adjusts to actual progress, not just the calendar |
-| 🏆 Motivation | Certificates on roadmap completion, streaks and achievements | Visible reward for finishing |
 | 📱 Mobile | Installable mobile app with push notifications | Daily task reminders even when the site is closed |
-| 💼 Careers | Live job-market data — in-demand skills shape new roadmaps | Roadmaps matched to real hiring demand |
 
 ---
 
