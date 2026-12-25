@@ -337,6 +337,11 @@ async def llm_chat(conn, messages, timeout=120.0, provider_id=None):
     if _is_trained_hunar(resolved):
         messages = _match_training_prompt(messages)
         tools = HUNAR_TRAINING_TOOLS
+        # Our model on a local CPU takes 200-270s for a roadmap; the
+        # default 120s (60s chat) cut every roadmap off. Give the
+        # trained model 10 minutes. API providers keep their timeout
+        # so a real error never leaves the user hanging.
+        timeout = max(timeout, 600.0)
     try:
         if kind == "openai" and _is_hf_space(resolved["base_url"]):
             text, latency = await _call_hf_space(
