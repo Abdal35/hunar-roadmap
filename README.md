@@ -263,19 +263,10 @@ already works. Planned directions for future versions:
 |---|---|---|
 | 🤖 Model | Larger **Hunar Pro (Qwen3-4B)** model, trained the same way | Deeper understanding and richer roadmap detail |
 | 🤖 Model | **Roman Urdu replies** (understands Roman Urdu today, answers in English) | Full conversation in the user's own language |
-| 🤖 Model | Bigger, continuously improved training dataset from real usage | Fewer mistakes, better answers for new fields |
-| 🎙️ Voice | Voice-to-voice conversation with the agent | Hands-free questioning and roadmap updates |
 | 📚 Learning | Adaptive roadmap — quiz scores reshape upcoming days automatically | Plan adjusts to actual progress, not just the calendar |
-| 📚 Learning | Spaced-repetition revision days and skill assessments | Better retention, proof of learning |
 | 🏆 Motivation | Certificates on roadmap completion, streaks and achievements | Visible reward for finishing |
-| 👥 Community | Study groups, shared roadmaps and friendly leaderboards | Learning together instead of alone |
-| 📱 Mobile | Installable PWA / native mobile app with push notifications | Daily task reminders even when the site is closed |
-| 🔔 Notifications | Email / WhatsApp reminders for pending tasks | No missed day goes unnoticed |
+| 📱 Mobile | Installable mobile app with push notifications | Daily task reminders even when the site is closed |
 | 💼 Careers | Live job-market data — in-demand skills shape new roadmaps | Roadmaps matched to real hiring demand |
-| 🔗 Integrations | Calendar sync for daily study time, portfolio / GitHub linking | Study plan fits the user's real schedule |
-| 🌍 Languages | More interface and answer languages | Reach beyond English and Roman Urdu |
-| 📊 Admin | Deeper analytics — completion rates, popular goals, drop-off points | Data-driven improvement of the whole system |
-| 💳 Plans | Premium plans with advanced models and priority generation | Sustainable hosting beyond free tiers |
 
 ---
 
