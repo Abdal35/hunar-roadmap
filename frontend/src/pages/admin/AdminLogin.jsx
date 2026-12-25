@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api, { saveAuth } from '../../api';
+import I from '../../components/icons';
 export default function AdminLogin(){
   const nav=useNavigate(); const [username,setUsername]=useState(''); const [password,setPassword]=useState('');
-  const [err,setErr]=useState(''); const [busy,setBusy]=useState(false);
+  const [err,setErr]=useState(''); const [busy,setBusy]=useState(false); const [showPw,setShowPw]=useState(false);
   const submit=async(e)=>{ e.preventDefault(); setErr(''); setBusy(true);
     try{
       const d=await api.login(username,password);
@@ -31,7 +32,10 @@ export default function AdminLogin(){
           <label className="block text-sm font-bold mt-4 mb-1.5">Username</label>
           <input value={username} onChange={e=>setUsername(e.target.value)} required placeholder="Enter your username" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 text-[15px]"/>
           <label className="block text-sm font-bold mt-4 mb-1.5">Password</label>
-          <input value={password} onChange={e=>setPassword(e.target.value)} type="password" required placeholder="Enter your password" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 text-[15px]"/>
+          <div className="relative">
+            <input value={password} onChange={e=>setPassword(e.target.value)} type={showPw?'text':'password'} required placeholder="Enter your password" className="w-full bg-white/90 border border-[#A78BFA] rounded-xl px-4 py-3 pr-11 text-[15px]"/>
+            <button type="button" tabIndex={-1} onClick={()=>setShowPw(!showPw)} aria-label={showPw?'Hide password':'Show password'} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] flex cursor-pointer">{I.eye({width:18,height:18})}</button>
+          </div>
           {err && <p className="text-red-600 text-sm font-semibold mt-3">{err}</p>}
           <button disabled={busy} className="w-full mt-5 py-3.5 rounded-full text-white font-bold text-base shadow-lg disabled:opacity-60" style={{background:'linear-gradient(135deg,#A78BFA,#7C3AED)'}}>{busy?'Signing in…':'Sign in to admin'}</button>
         </form>

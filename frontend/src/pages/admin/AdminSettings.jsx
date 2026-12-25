@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import api, { getUser } from '../../api';
 import { useTheme } from '../../theme';
 import { AdminPage, AdminHeader, StatusPill, adminCard, adminInput, adminLabel, btnPrimary } from '../../components/AdminUI';
+import { useSavedPopup } from '../../components/SavedPopup';
 
 // One consistent pattern for every settings card:
 // header (title + one-line description) -> settings -> footer
@@ -38,6 +39,7 @@ export default function AdminSettings() {
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' }); const [msg, setMsg] = useState('');
   const [integ, setInteg] = useState(null); const [imsg, setImsg] = useState(''); const [integErr, setIntegErr] = useState(false);
   const [site, setSite] = useState(null); const [smsg, setSmsg] = useState(''); const [amsg, setAmsg] = useState('');
+  const [savedNode, showSaved] = useSavedPopup();
   useEffect(() => {
     api.adminIntegrations().then(setInteg).catch(() => setIntegErr(true));
     api.adminSiteSettings().then(setSite).catch(() => {})
@@ -46,12 +48,12 @@ export default function AdminSettings() {
   const setI = (k, v) => setInteg(x => ({ ...x, [k]: v }));
   const saveSite = async (e) => {
     e?.preventDefault(); setSmsg('');
-    try { const d = await api.adminSaveSiteSettings(site); setSite(d); setSmsg('Saved — the website and admin panel use these settings now.') }
+    try { const d = await api.adminSaveSiteSettings(site); setSite(d); setSmsg('Saved — the website and admin panel use these settings now.'); showSaved() }
     catch (e2) { setSmsg(e2.message || 'Save failed') }
   };
   const saveInteg = async (e) => {
     e?.preventDefault(); setImsg('');
-    try { const d = await api.adminSaveIntegrations(integ); setInteg({ ...d, smtp_password: '', tavily_api_key: '' }); setImsg('Saved. Email reset, Google sign-in and live search use these settings now.') }
+    try { const d = await api.adminSaveIntegrations(integ); setInteg({ ...d, smtp_password: '', tavily_api_key: '' }); setImsg('Saved. Email reset, Google sign-in and live search use these settings now.'); showSaved() }
     catch (e2) { setImsg(e2.message || 'Save failed') }
   };
   const changePw = async (e) => {
@@ -65,11 +67,11 @@ export default function AdminSettings() {
     try {
       if (site) { const d = await api.adminSaveSiteSettings(site); setSite(d) }
       if (integ) { const d = await api.adminSaveIntegrations(integ); setInteg({ ...d, smtp_password: '', tavily_api_key: '' }) }
-      setAmsg('All settings saved — the website and admin panel use them now.')
+      setAmsg('All settings saved — the website and admin panel use them now.'); showSaved()
     } catch (e2) { setAmsg(e2.message || 'Save failed') }
   };
 
-  return <AdminPage>
+  return <AdminPage>{savedNode}
     <AdminHeader eyebrow="ADMIN · SETTINGS" title="Admin Settings" subtitle="Every system setting is handled from here — security, email, Google sign-in, live search and appearance.">
       <span className="flex items-center gap-2">
         <StatusPill tone={integ?.tavily_key_set ? 'ok' : 'warn'}>Live search {integ?.tavily_key_set ? 'on' : 'off'}</StatusPill>
@@ -98,7 +100,7 @@ export default function AdminSettings() {
       <Card title="APPEARANCE & ACCOUNT"
         desc="Panel theme and the signed-in admin account."
         summary={<>Theme: {theme} · same lavender/violet theme as the user website.</>}
-        action={<button type="button" onClick={() => { setTheme(theme); setAmsg('Appearance saved.') }} className={btnPrimary + " shrink-0"}>Save</button>}>
+        action={<button type="button" onClick={() => { setTheme(theme); setAmsg('Appearance saved.'); showSaved() }} className={btnPrimary + " shrink-0"}>Save</button>}>
         <Row title="Theme" sub="Same theme as the user app">
           <div className="flex rounded-full bg-[#EDE9FE] dark:bg-white/10 p-1 shrink-0">{['light', 'dark'].map(m => <button key={m} type="button" onClick={() => setTheme(m)} className={"px-3.5 py-1.5 rounded-full text-[13px] font-bold capitalize " + (theme === m ? 'bg-[#7C3AED] text-white' : 'text-[#5B6472] dark:text-slate-300')}>{m}</button>)}</div>
         </Row>

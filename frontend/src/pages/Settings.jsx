@@ -4,6 +4,7 @@ import api, { clearAuth, getUser } from '../api';
 import { useTheme, useSettings } from '../theme';
 import { CSBlock } from '../components/Shell';
 import PlanCard from '../components/PlanCard';
+import { useSavedPopup } from '../components/SavedPopup';
 import I from '../components/icons';
 
 function Toggle({on,onChange}){ return <button type="button" role="switch" aria-checked={on} onClick={()=>onChange(!on)} className={"w-12 h-7 rounded-full p-1 shrink-0 transition "+(on?'bg-[#7C3AED]':'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow transition "+(on?'ml-5':'ml-0')}/></button> }
@@ -35,7 +36,9 @@ function Card({title,icon,summary,actionLabel,onAction,actionTo,children}){
 }
 
 export default function Settings(){
-  const {theme,setTheme,fontSize,setFontSize}=useTheme(); const [s,update]=useSettings();
+  const {theme,setTheme,fontSize,setFontSize}=useTheme(); const [s,updateRaw]=useSettings();
+  const [savedNode,showSaved]=useSavedPopup();
+  const update=(patch)=>{ updateRaw(patch); showSaved(); };
   const user=getUser(); const nav=useNavigate(); const [confirmDel,setConfirmDel]=useState(false);
   // Learning rows show the user's REAL profile values (not fixed defaults).
   const [profile,setProfile]=useState(null);
@@ -55,7 +58,7 @@ export default function Settings(){
   };
   // Real browser permission request for notifications.
   const requestNotif=async()=>{ try{ if('Notification' in window){ const r=await Notification.requestPermission(); update({perm_notif:r==='granted'}); } }catch(e){} };
-  return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
+  return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">{savedNode}
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2 mb-4 md:mb-6">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
       <div className="flex-1 min-w-0"><h1 className="text-[16px] md:text-[22px] font-extrabold leading-tight truncate">Settings</h1>
@@ -123,11 +126,11 @@ export default function Settings(){
           </div>
           <p className="text-[13px] font-medium text-[#5B6472] dark:text-slate-300 mt-4">✓ Daily reminder at {s.reminder_time||'18:00'} · {profile?.time_per_day||'daily time not set'} every day</p>
         </Card>
-        <Card title="APPEARANCE" icon={I.palette({width:18,height:18})} summary={(theme==="dark"?"Dark":"Light")+" theme · "+fontSize+" font"} actionLabel="Reset appearance" onAction={()=>{setTheme('light'); setFontSize('medium');}} >
+        <Card title="APPEARANCE" icon={I.palette({width:18,height:18})} summary={(theme==="dark"?"Dark":"Light")+" theme · "+fontSize+" font"} actionLabel="Reset appearance" onAction={()=>{setTheme('light'); setFontSize('medium'); showSaved();}} >
           <div className="flex items-center gap-3 py-3 border-b border-[#EDE9FE] dark:border-white/5"><div className="flex-1"><p className="text-sm font-semibold">Theme</p><p className="text-xs text-[#5B6472] dark:text-slate-400">Light or dark</p></div>
-            <div className="flex rounded-full bg-[#EDE9FE] dark:bg-white/10 p-1">{['light','dark'].map(m=><button key={m} onClick={()=>setTheme(m)} className={"px-3.5 py-1.5 rounded-full text-[13px] font-bold capitalize "+(theme===m?'bg-[#7C3AED] text-white':'text-[#5B6472] dark:text-slate-300')}>{m}</button>)}</div></div>
+            <div className="flex rounded-full bg-[#EDE9FE] dark:bg-white/10 p-1">{['light','dark'].map(m=><button key={m} onClick={()=>{setTheme(m); showSaved();}} className={"px-3.5 py-1.5 rounded-full text-[13px] font-bold capitalize "+(theme===m?'bg-[#7C3AED] text-white':'text-[#5B6472] dark:text-slate-300')}>{m}</button>)}</div></div>
           <div className="flex items-center gap-3 py-3"><div className="flex-1"><p className="text-sm font-semibold">Font size</p></div>
-            <div className="flex rounded-full bg-[#EDE9FE] dark:bg-white/10 p-1">{['small','medium','large'].map(m=><button key={m} onClick={()=>setFontSize(m)} className={"px-3 py-1.5 rounded-full text-[13px] font-bold capitalize "+(fontSize===m?'bg-[#7C3AED] text-white':'text-[#5B6472] dark:text-slate-300')}>{m}</button>)}</div></div>
+            <div className="flex rounded-full bg-[#EDE9FE] dark:bg-white/10 p-1">{['small','medium','large'].map(m=><button key={m} onClick={()=>{setFontSize(m); showSaved();}} className={"px-3 py-1.5 rounded-full text-[13px] font-bold capitalize "+(fontSize===m?'bg-[#7C3AED] text-white':'text-[#5B6472] dark:text-slate-300')}>{m}</button>)}</div></div>
           <div className="grid grid-cols-2 gap-3 mt-3">
             <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">THEME</p><p className="text-sm font-extrabold mt-1">{theme==='dark'?'Dark':'Light'}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Lavender & violet in both themes</p></div><div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">FONT SIZE</p><p className="text-sm font-extrabold mt-1">{fontSize}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Applies across the whole app</p></div>
           </div>
