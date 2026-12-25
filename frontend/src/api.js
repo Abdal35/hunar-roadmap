@@ -49,7 +49,16 @@ export function getUser(){
   if(!found || !tokenValid(found.token)){ if(found) clearAuth(); return null }
   try{ return JSON.parse(found.store.getItem('hunar_user')||'null') }catch{ return null }
 }
+// Per-user leftovers in localStorage must never leak to the next
+// person on this device/browser: another account logging in here
+// must not see the previous user's chat thread, done-days or draft.
+const USER_LOCAL_KEYS=['hunar_active_thread','hunar-done-days','hunar_task_draft'];
+function clearUserLocalData(){
+  for(const k of USER_LOCAL_KEYS){ try{ localStorage.removeItem(k) }catch{} }
+}
 export function saveAuth(token,user){
+  const prev=getUser();
+  if(user && prev && prev.id!==user.id) clearUserLocalData();
   localStorage.removeItem('hunar_token'); localStorage.removeItem('hunar_user');
   sessionStorage.setItem('hunar_token',token);
   if(user) sessionStorage.setItem('hunar_user',JSON.stringify(user));
@@ -58,6 +67,7 @@ export function clearAuth(){
   for(const store of [sessionStorage,localStorage]){
     store.removeItem('hunar_token'); store.removeItem('hunar_user');
   }
+  clearUserLocalData();
 }
 export function isAdmin(){ const u=getUser(); return !!(u && (u.is_admin===true || u.is_staff===true || u.role==='admin')) }
 
