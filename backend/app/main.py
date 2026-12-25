@@ -35,10 +35,15 @@ async def security_headers(request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    # Google Identity Services (sign-in button) needs its script, iframe,
+    # style and connect origins allowed, otherwise the button never renders.
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data: https:; "
-        "style-src 'self' 'unsafe-inline'; script-src 'self'; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
+        "style-src 'self' 'unsafe-inline' https://accounts.google.com; "
+        "script-src 'self' https://accounts.google.com; "
+        "frame-src https://accounts.google.com; "
+        "connect-src 'self' https://accounts.google.com; "
+        "frame-ancestors 'none'; base-uri 'self'")
     return response
 
 

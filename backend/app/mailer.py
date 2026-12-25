@@ -48,7 +48,10 @@ def save_integrations(conn, data: dict):
             set_setting(conn, key, str(data[key]).strip())
     # Password rule: only overwrite when a new one is actually entered.
     if data.get("smtp_password"):
-        set_setting(conn, "smtp_password_enc", encrypt_key(data["smtp_password"]))
+        # Gmail shows App Passwords with spaces ("abcd efgh ..."); pasting
+        # them verbatim breaks SMTP login, so strip all whitespace.
+        set_setting(conn, "smtp_password_enc",
+                    encrypt_key("".join(data["smtp_password"].split())))
     # Same keys rule for Tavily: blank keeps the saved key.
     if data.get("tavily_api_key"):
         set_setting(conn, "tavily_api_key_enc",

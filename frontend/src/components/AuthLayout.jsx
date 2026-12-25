@@ -53,7 +53,7 @@ export default function AuthLayout({ title, titleGrad, formTitle, formSub, child
     <div className="relative z-10 min-h-screen md:min-h-[100dvh] flex flex-col md:flex-row items-center justify-center gap-3.5 md:gap-12 px-4 md:px-16 pt-3.5 pb-4 md:py-10">
       <div className="text-white text-center md:text-left md:flex-1 md:max-w-[600px] md:self-start md:mt-[34px] pt-1.5 pr-2 pb-2 md:p-[18px_30px_22px_0]" style={{ background: 'radial-gradient(ellipse at left center, rgba(30,27,75,.5), rgba(30,27,75,0) 75%)' }}>
         <span className="inline-block text-center md:text-left">
-          <h1 className="font-serif-display text-[48px] md:text-[88px] font-bold leading-[1.02] tracking-[-1px] mt-2 md:mt-4 whitespace-nowrap" style={{ textShadow: '0 2px 20px rgba(0,0,0,.35)', filter: 'drop-shadow(0 4px 18px rgba(0,0,0,.5))' }}>{title} <span style={{ background: GOLD_GRAD, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>{titleGrad}</span></h1>
+          <h1 className="font-serif-display text-[clamp(28px,11vw,48px)] md:text-[88px] font-bold leading-[1.02] tracking-[-1px] mt-2 md:mt-4 whitespace-nowrap" style={{ textShadow: '0 2px 20px rgba(0,0,0,.35)', filter: 'drop-shadow(0 4px 18px rgba(0,0,0,.5))' }}>{title} <span style={{ background: GOLD_GRAD, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>{titleGrad}</span></h1>
           <div className="h-1 rounded-full mt-3 md:mt-[22px] w-full" style={{ background: 'linear-gradient(90deg,#FBBF24,#8B5CF6)' }} />
           <p className="text-[15px] md:text-xl font-bold tracking-[2px] md:tracking-[2.5px] mt-2.5 md:mt-[18px]" style={{ textShadow: '0 1px 12px rgba(0,0,0,.6)' }}>Learn. Grow. Succeed.</p>
         </span>

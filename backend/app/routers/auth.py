@@ -6,8 +6,11 @@ out — but the form only asks for a username. The admin account is seeded
 from the environment (see auth.seed_admin) and never registers; a regular
 user registering with the admin email does NOT become admin.
 """
+import logging
 import re
 from datetime import datetime, timedelta, timezone
+
+log = logging.getLogger("hunar.auth")
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr
@@ -277,6 +280,9 @@ def forgot_password(body: ForgotIn):
                     f"It is valid for {reset_minutes} minutes. If you did not ask for this, "
                     "ignore this email — your password will not change.")
             except Exception:
+                # Log the real SMTP error (never the code) so a blocked
+                # port / wrong app password is diagnosable from logs.
+                log.exception("password reset email failed to send")
                 raise HTTPException(status_code=502, detail=(
                     "Could not send the email right now. Please try again later."))
         # Same reply whether or not the account exists (no email probing).
