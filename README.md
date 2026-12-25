@@ -77,22 +77,8 @@ and assignments.
 ### User flow
 
 ```mermaid
-flowchart TB
-    subgraph START["🚀 Getting started"]
-        direction LR
-        A["🌐 Chat opens"] --> B{"Logged in?"}
-        B -- No --> C["🔐 Login / Register"] --> D["📝 Profile"]
-        B -- Yes --> D
-        D --> F["💬 Ask roadmap<br/>goal · weeks · hours"]
-    end
-    subgraph BUILD["🗓️ Roadmap &amp; daily learning"]
-        direction LR
-        G{"Already saved?"}
-        G -- Yes --> H["⚡ Instant reuse"] --> L["🗓️ Roadmap page<br/>one topic / day"]
-        G -- No --> I["🤖 Model builds it"] --> J["🔗 Tavily live links"] --> L
-        L --> M["✅ Daily task + report"]
-    end
-    F --> G
+flowchart LR
+    A["🌐 Chat"] --> B["🔐 Login"] --> C["📝 Profile"] --> D["💬 Ask roadmap"] --> E["🤖 Model + Tavily links"] --> F["🗓️ Roadmap page"] --> G["✅ Daily task"]
 ```
 
 ---
