@@ -75,6 +75,14 @@ export default function Home(){
   const voiceSessionRef=useRef(0);       // increments per mic session; late results from an old session are ignored
   const voiceDiscardRef=useRef(false); // true after send: late transcript must not refill the box
   const stopVoice=(discard=false)=>{ voiceWantRef.current=false; if(discard) voiceDiscardRef.current=true;
+    // Commit everything heard so far into the typing box right now:
+    // Android frequently delivers no final result after stop(), so
+    // waiting for onend/onresult would lose the transcript entirely.
+    if(!discard){
+      const heard=[voiceBaseRef.current,voiceCommittedRef.current,voiceInstanceFinalRef.current,voiceInterimRef.current]
+        .map(s=>(s||'').trim()).filter(Boolean).join(' ');
+      if(heard) setInput(heard.charAt(0).toUpperCase()+heard.slice(1));
+    }
     if(voiceRestartTimerRef.current){ clearTimeout(voiceRestartTimerRef.current); voiceRestartTimerRef.current=null; }
     const r=recogRef.current; recogRef.current=null; setMic(false);
     try{ r?.stop(); }catch(e){ try{ r?.abort(); }catch(err){} } };
@@ -210,13 +218,12 @@ export default function Home(){
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){ setError('Voice input is not supported in this browser. Please type your message.'); return; }
     if(voiceWantRef.current){ stopVoice(); return; } // manual stop: no error, text stays
-    // Ask the BROWSER for microphone permission first (the Settings
-    // toggle alone cannot grant it). This shows the browser prompt;
-    // speech recognition then starts with permission already given.
-    if(navigator.mediaDevices?.getUserMedia){
-      try{ const stream=await navigator.mediaDevices.getUserMedia({audio:true}); stream.getTracks().forEach(tr=>tr.stop()); }
-      catch(e){ setError('Microphone permission is blocked in your browser. Tap the lock icon in the address bar, allow Microphone for this site, then try again.'); return; }
-    }
+    // NOTE: do NOT grab the mic with getUserMedia first. On Android
+    // Chrome, acquiring and immediately releasing the microphone right
+    // before webkitSpeechRecognition.start() races the recogniser: the
+    // mic looks like it is listening but no transcript ever arrives.
+    // SpeechRecognition asks for mic permission itself, inside the same
+    // tap, and onerror below explains a blocked permission.
     // Whatever is already in the box is the start of this prompt — new
     // dictation appends to it instead of replacing it.
     const session=++voiceSessionRef.current;
@@ -277,7 +284,7 @@ export default function Home(){
     const startRecognition=()=>{
       if(!voiceWantRef.current) return;
       const r=new SR(); recogRef.current=r;
-      r.lang=lang; r.interimResults=true; r.continuous=!/Android/i.test(navigator.userAgent);
+      r.lang=lang; r.interimResults=true; r.maxAlternatives=1; r.continuous=!/Android/i.test(navigator.userAgent);
       voiceInstanceFinalRef.current=''; voiceInterimRef.current=''; voiceSkipRef.current=0; voiceResultCountRef.current=0;
       r.onresult=(e)=>{ if(voiceDiscardRef.current||session!==voiceSessionRef.current) return; voiceFailRef.current=0; voiceResultCountRef.current=e.results.length;
         let finalText=''; let interimText='';
@@ -302,7 +309,7 @@ export default function Home(){
         voiceCommittedRef.current=joinParts(voiceCommittedRef.current,voiceInstanceFinalRef.current,voiceInterimRef.current);
         voiceInstanceFinalRef.current=''; voiceInterimRef.current='';
         if(recogRef.current===r) recogRef.current=null;
-        if(!voiceWantRef.current) return;
+        if(!voiceWantRef.current){ if(!voiceDiscardRef.current) showTranscript(''); return; }
         voiceRestartTimerRef.current=setTimeout(startRecognition,250);
       };
       r.onerror=(e)=>{
