@@ -80,19 +80,17 @@ and assignments.
 flowchart TB
     subgraph START["🚀 Getting started"]
         direction LR
-        A["🌐 Chat page<br/>opens first"] --> B{"Logged in?"}
-        B -- No --> C["🔐 Login / Register"] --> D{"Profile<br/>complete?"}
+        A["🌐 Chat opens"] --> B{"Logged in?"}
+        B -- No --> C["🔐 Login / Register"] --> D["📝 Profile"]
         B -- Yes --> D
-        D -- No --> E["📝 Fill profile or<br/>agent questions"] --> F["💬 Ask for roadmap<br/>goal · weeks · daily hours"]
-        D -- Yes --> F
+        D --> F["💬 Ask roadmap<br/>goal · weeks · hours"]
     end
-    subgraph BUILD["🗓️ Roadmap building &amp; daily learning"]
+    subgraph BUILD["🗓️ Roadmap &amp; daily learning"]
         direction LR
-        G{"Same roadmap<br/>already saved?"}
-        G -- Yes --> H["⚡ Instant reuse<br/>from database"] --> L["🗓️ Roadmap page<br/>one topic / day"]
-        G -- No --> I["🤖 Model builds<br/>personal roadmap"] --> J["🔗 Tavily live links<br/>exact page + video"] --> K["💾 Saved to DB<br/>for reuse"] --> L
-        L --> M["✅ Daily task<br/>+ progress report"] --> N{"Task<br/>pending?"}
-        N -- Yes --> O["🔔 Gentle<br/>reminder"]
+        G{"Already saved?"}
+        G -- Yes --> H["⚡ Instant reuse"] --> L["🗓️ Roadmap page<br/>one topic / day"]
+        G -- No --> I["🤖 Model builds it"] --> J["🔗 Tavily live links"] --> L
+        L --> M["✅ Daily task + report"]
     end
     F --> G
 ```
