@@ -8,10 +8,14 @@
 
 <p>
   <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" />
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-6-646CFF?style=for-the-badge&logo=vite&logoColor=white" />
   <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" />
-  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-Python-009688?style=for-the-badge&logo=fastapi&logoColor=white" />
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white" />
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white" />
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-Database-003B57?style=for-the-badge&logo=sqlite&logoColor=white" />
   <img alt="Hunar Model" src="https://img.shields.io/badge/Hunar_Model-Qwen3--1.7B_LoRA-7C3AED?style=for-the-badge" />
+  <img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-Model-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white" />
+  <img alt="Hugging Face" src="https://img.shields.io/badge/Hugging_Face-Transformers-FFD21E?style=for-the-badge&logo=huggingface&logoColor=black" />
   <img alt="Tavily" src="https://img.shields.io/badge/Tavily-Live_Search-111827?style=for-the-badge" />
 </p>
 
@@ -76,10 +80,9 @@ and assignments.
 
 ### User flow
 
-```mermaid
-flowchart LR
-    A["🌐 Chat"] --> B["🔐 Login"] --> C["📝 Profile"] --> D["💬 Ask roadmap"] --> E["🤖 Model + Tavily links"] --> F["🗓️ Roadmap page"] --> G["✅ Daily task"]
-```
+<p align="center">
+  <img src="docs/user-flow.png" alt="User flow: Open Chat, Login, Profile, Ask Roadmap, Model + Tavily, Roadmap Page, Daily Task" width="920" />
+</p>
 
 ---
 
