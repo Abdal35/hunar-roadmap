@@ -74,7 +74,9 @@ export default function CompleteProfile(){
     if(d.experience) setExp(d.experience);
   }).catch(()=>{}) },[]);
   const submit=async(e)=>{ e.preventDefault(); setBusy(true); setErr('');
-    try{ await api.saveProfile({name,goal,level,skills,time_per_day:time,duration:finish,learning_style:style,language:lang,interests,experience:exp}); nav('/') }
+    try{ await api.saveProfile({name,goal,level,skills,time_per_day:time,duration:finish,learning_style:style,language:lang,interests,experience:exp});
+      try{ await api.generateRoadmap(goal); nav('/roadmap') }
+      catch(e3){ nav('/') } }
     catch(e2){ setErr(e2.network?'Backend is not reachable — your profile was not saved yet.':(e2.message||'Could not save profile')) }
     finally{ setBusy(false) } };
   const filled=[name,goal,level,time,finish,style,lang].filter(Boolean).length + (skills.length?1:0) + (interests.length?1:0);

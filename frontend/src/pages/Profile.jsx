@@ -15,7 +15,7 @@ function Card({title,icon,summary,actionLabel,actionTo,wide,children}){
   </section>
 }
 function Bar({pct}){ return <div className="h-2 rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden"><i className="block h-full bg-[#7C3AED] transition-all" style={{width:Math.min(100,Math.max(0,pct||0))+'%'}}/></div> }
-function DRow({k,v}){ return <div className="hunar-row flex justify-between gap-4 py-2 px-2 -mx-2 border-b border-[#EDE9FE] dark:border-white/5 last:border-0"><span className="text-sm text-[#5B6472] dark:text-slate-400">{k}</span><span className="text-sm font-semibold text-right">{v}</span></div> }
+function DRow({k,v}){ return <div className="hunar-row flex justify-between gap-4 py-2 px-2 -mx-2 border-b border-[#EDE9FE] dark:border-white/5 last:border-0"><span className="text-sm text-[#5B6472] dark:text-slate-400">{k}</span><span className="text-sm font-semibold text-right break-words min-w-0">{v}</span></div> }
 const PROFILE_FIELDS=['name','goal','level','skills','time_per_day','duration','learning_style','language','interests','experience','summary'];
 const levelPct=(l)=> l==='Advanced'?100 : l==='Intermediate'?66 : 33;
 export default function Profile(){
@@ -44,8 +44,8 @@ export default function Profile(){
       <div className="px-5 md:px-6 pb-5 relative">
         <div className="w-20 h-20 md:w-24 md:h-24 rounded-full bg-[#7C3AED] text-white flex items-center justify-center text-[28px] md:text-3xl font-extrabold border-4 border-white dark:border-[#151522] -mt-10 md:-mt-12 relative z-10">{(name||'H')[0].toUpperCase()}</div>
         <div className="pt-3">
-          <div className="flex items-center gap-2 flex-wrap"><h1 className="text-[22px] md:text-[26px] font-extrabold">{name}</h1><span className="text-xs font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1">{(getUser()?.plan||'free')==='free'?'Free plan':'Pro plan'}</span></div>
-          <p className="text-[15px] font-semibold mt-0.5">{p.headline||(p.goal? 'Aspiring '+p.goal : 'Your goal is not set yet')}</p>
+          <div className="flex items-center gap-2 flex-wrap"><h1 className="text-[22px] md:text-[26px] font-extrabold break-words min-w-0">{name}</h1><span className="text-xs font-bold text-[#7C3AED] dark:text-[#8B5CF6] bg-[#EDE9FE] dark:bg-[#2E1065] rounded-full px-2.5 py-1">{(getUser()?.plan||'free')==='free'?'Free plan':'Pro plan'}</span></div>
+          <p className="text-[15px] font-semibold mt-0.5 break-words">{p.headline||(p.goal? 'Aspiring '+p.goal : 'Your goal is not set yet')}</p>
           <p className="text-[13px] text-[#5B6472] dark:text-slate-400 mt-1">{[p.level, interests[0], p.time_per_day? p.time_per_day+' every day':null, p.language].filter(Boolean).join(' · ')||'—'}</p>
           <div className="mt-3"><div className="flex justify-between text-[13px] font-semibold"><span>Profile complete</span><span className="text-[#7C3AED] dark:text-[#8B5CF6]">{pct}%</span></div>
             <div className="h-2 rounded-full bg-[#EDE9FE] dark:bg-white/10 mt-1.5 overflow-hidden"><i className="block h-full bg-[#7C3AED]" style={{width:pct+'%'}}/></div></div>
@@ -54,7 +54,7 @@ export default function Profile(){
     </div>
     <div className="mt-4 md:mt-6 md:grid md:grid-cols-2 md:gap-6 md:items-stretch [&>section]:mb-4 [&>section]:md:mb-0">
       <Card title="MY GOAL" icon={I.roadmap({width:18,height:18})} summary={roadmap? ('Roadmap: Day '+rDay+' of '+rTotal+' · '+rPct+'% complete') : 'No roadmap yet — generate one from chat'} actionLabel={roadmap?'View my roadmap':'Create my roadmap'} actionTo={roadmap?'/roadmap':'/'}>
-        <p className="font-bold text-lg mt-1.5">{p.goal? 'Become a '+p.goal : 'No goal set yet'}</p>
+        <p className="font-bold text-lg mt-1.5 break-words">{p.goal? 'Become a '+p.goal : 'No goal set yet'}</p>
         {p.goal && <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-1">A complete day-by-day roadmap to become a {p.goal.toLowerCase()}{p.duration? ' — in '+p.duration : ''}.</p>}
         <div className="mt-2"><DRow k="Target role" v={p.goal||'—'}/><DRow k="Timeline" v={p.duration||'—'}/><DRow k="Daily time" v={p.time_per_day||'—'}/></div>
         {roadmap && <div className="mt-3"><div className="flex justify-between text-[13px] font-semibold mb-1.5"><span>Roadmap progress</span><span className="text-[#7C3AED] dark:text-[#8B5CF6]">{rPct}%</span></div><Bar pct={rPct}/></div>}

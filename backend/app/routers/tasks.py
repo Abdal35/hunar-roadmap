@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import get_current_user
 from ..db import (connect, jdumps, jloads, log_activity, now_iso, today_str)
-from ..services import build_today, task_done_map
+from ..services import advance_current_day, build_today, get_current_day, get_roadmap, task_done_map
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -19,6 +19,17 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 def _check_day(day: int):
     if not 1 <= day <= MAX_DAY:
         raise HTTPException(status_code=400, detail="Invalid day")
+
+
+def _check_day_in_roadmap(conn, user_id: int, day: int):
+    """Day must belong to the user's actual roadmap (day 999 on a
+    56-day roadmap used to be accepted and counted in progress)."""
+    slug, _ = get_current_day(conn, user_id)
+    roadmap = get_roadmap(conn, slug) if slug else None
+    if not roadmap:
+        raise HTTPException(status_code=400, detail="Generate a roadmap first.")
+    if day > (roadmap.get("total_days") or 0):
+        raise HTTPException(status_code=400, detail="That day is not in your roadmap.")
 
 
 def _record_day_progress(conn, user_id: int, day: int):
@@ -37,21 +48,23 @@ def _record_day_progress(conn, user_id: int, day: int):
            days_done=excluded.days_done""",
         (user_id, today, minutes, jdumps(days_done)),
     )
+    advance_current_day(conn, user_id)
 
 
 def _unrecord_day_progress(conn, user_id: int, day: int):
-    """Remove a day from today's progress when one of its tasks is reopened.
-    Minutes stay (the time was really spent); only the done-day is removed."""
-    today = today_str()
-    row = conn.execute("SELECT days_done FROM progress WHERE user_id = ? AND date = ?",
-                       (user_id, today)).fetchone()
-    if not row:
-        return
-    days_done = jloads(row["days_done"], [])
-    if day in days_done:
-        days_done.remove(day)
-        conn.execute("UPDATE progress SET days_done = ? WHERE user_id = ? AND date = ?",
-                     (jdumps(days_done), user_id, today))
+    """Remove a day from progress when one of its tasks is reopened
+    (whichever date it was completed on). Minutes stay (the time was
+    really spent); only the done-day is removed."""
+    for row in conn.execute(
+            "SELECT date, days_done FROM progress WHERE user_id = ?",
+            (user_id,)).fetchall():
+        days_done = jloads(row["days_done"], [])
+        if day in days_done:
+            days_done.remove(day)
+            conn.execute(
+                "UPDATE progress SET days_done = ? WHERE user_id = ? AND date = ?",
+                (jdumps(days_done), user_id, row["date"]))
+    advance_current_day(conn, user_id)
 
 
 def _maybe_complete_day(conn, user_id: int, day: int):
@@ -133,6 +146,7 @@ def mark_done(day: int, user: dict = Depends(get_current_user)):
     _check_day(day)
     conn = connect()
     try:
+        _check_day_in_roadmap(conn, user["id"], day)
         t = build_today(conn, user["id"])
         kinds = [x["kind"] for x in t["tasks"]]
         for kind in kinds:
@@ -175,7 +189,28 @@ async def submit(day: int, request: Request, user: dict = Depends(get_current_us
             raise HTTPException(status_code=400, detail=f"{label} must be text")
         if isinstance(value, str) and len(value) > limit:
             raise HTTPException(status_code=400, detail=f"{label} is too long")
+    _conn = connect()
+    try:
+        _check_day_in_roadmap(_conn, user["id"], day)
+    finally:
+        _conn.close()
+    # A submission must actually contain something, for a real roadmap
+    # day, and uploads are documents/images only (no .exe etc).
+    if not (isinstance(link, str) and link.strip()) and \
+            not (isinstance(text, str) and text.strip()) and \
+            not (file is not None and file.filename):
+        raise HTTPException(
+            status_code=400,
+            detail="Add a link, write your work, or upload a file first.")
     if file is not None and file.filename:
+        ext = os.path.splitext(file.filename)[1].lower()
+        if ext not in (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt",
+                       ".pptx", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+                       ".txt", ".md", ".csv", ".zip"):
+            raise HTTPException(
+                status_code=400,
+                detail="That file type is not allowed. Upload a document, "
+                       "spreadsheet, presentation, image, text or zip file.")
         filename = file.filename[:200]
         os.makedirs(UPLOAD_DIR, exist_ok=True)
         safe = "".join(c for c in filename if c.isalnum() or c in ("-", "_", "."))

@@ -94,16 +94,18 @@ export default function Shell({showNew, onNew}){
   useEffect(()=>{ if(loc.pathname!=='/' && mainRef.current) mainRef.current.scrollTop=0; },[loc.pathname]);
   const nav=useNavigate();
   useEffect(()=>setDrawer(false),[loc.pathname]);
+  useEffect(()=>{ if(!drawer&&!csOpen) return; const h=(e)=>{ if(e.key==='Escape'){ setDrawer(false); setCsOpen(false); } };
+    document.addEventListener('keydown',h); return ()=>document.removeEventListener('keydown',h) },[drawer,csOpen]);
   const isChat = loc.pathname==='/';
   return <div className="flex h-dvh md:h-screen overflow-hidden bg-[#EDE9FE] dark:bg-[#0A0A14] text-[#1E1B4B] dark:text-slate-100">
     {/* Desktop rail */}
     <aside className="hidden md:flex w-[66px] shrink-0 flex-col items-center py-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-r border-[#DDD6FE] dark:border-[#262640]">
       <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-[38px] h-[38px] object-contain mb-[18px]"/>
-      {NAV.map(n=><NavLink key={n.to} to={n.to} end={n.end} title={n.label}
+      {NAV.map(n=><NavLink key={n.to} to={n.to} end={n.end} title={n.label} aria-label={n.label}
         className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] shadow-sm':'text-[#5B6472] dark:text-slate-400 hover:bg-white/50')}>{n.icon({})}</NavLink>)}
       <div className="flex-1"/>
       <button onClick={()=>setCsOpen(true)} title="Customer Service" aria-label="Customer Service" className="w-11 h-11 rounded-[13px] flex items-center justify-center mb-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.headset({})}</button>
-      <NavLink to="/settings" title="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
+      <NavLink to="/settings" title="Settings" aria-label="Settings" className={({isActive})=>"w-11 h-11 rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED]':'text-[#5B6472] dark:text-slate-400')}>{I.settings({})}</NavLink>
       {loggedIn && <button onClick={logout} title="Log out" aria-label="Log out" className="w-11 h-11 rounded-[13px] flex items-center justify-center mt-1.5 text-[#5B6472] dark:text-slate-400 hover:bg-white/50">{I.logout({})}</button>}
     </aside>
     <div className="flex-1 min-w-0 flex flex-col relative">
@@ -117,13 +119,13 @@ export default function Shell({showNew, onNew}){
           side menu ends. Only on Home before chatting starts; hidden
           while chatting (header history button) and on other pages. */}
       {loc.pathname==='/' && !chatting && <button data-testid="chats-button" onClick={()=>window.dispatchEvent(new Event('hunar:history'))} title="Chats" aria-label="Chats" className="absolute left-4 top-4 z-20 hidden md:flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-[#E0D9F7] dark:bg-[#2E1065] border border-[#DDD6FE] dark:border-[#262640] shadow-sm text-[#7C3AED] dark:text-[#8B5CF6] text-[13.5px] font-bold hover:bg-[#DDD6FE] dark:hover:bg-[#3B1470] transition">{I.menu({width:17,height:17})} Chats</button>}
-      {site?.announcement_text && <div className="shrink-0 bg-[#7C3AED] text-white text-center text-[13px] font-semibold px-4 py-2">{site.announcement_text}</div>}
+      {site?.announcement_text && <div className="shrink-0 bg-[#7C3AED] text-white text-center text-[13px] font-semibold px-4 py-2 break-words">{site.announcement_text}</div>}
       <ReminderPopup/>
       <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto"><Outlet/></main>
       {/* Mobile bottom bar */}
       <nav className="md:hidden shrink-0 h-16 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-t border-[#DDD6FE] dark:border-[#262640] flex items-center justify-around z-20">
         {[...NAV,{to:'/settings',label:'Settings',icon:I.settings}].map(n=>(
-          <NavLink key={n.to} to={n.to} end={n.end} className={({isActive})=>"w-[52px] h-[52px] rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#5B6472] dark:text-slate-400')}>{n.icon({width:22,height:22})}</NavLink>))}
+          <NavLink key={n.to} to={n.to} end={n.end} aria-label={n.label} title={n.label} className={({isActive})=>"w-[52px] h-[52px] rounded-[13px] flex items-center justify-center "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6]':'text-[#5B6472] dark:text-slate-400')}>{n.icon({width:22,height:22})}</NavLink>))}
       </nav>
     </div>
     {/* Mobile drawer — Customer Service only, closes on outside click */}

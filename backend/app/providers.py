@@ -336,7 +336,7 @@ def list_chat_models(conn) -> list:
             "SELECT * FROM custom_models WHERE is_active = 1 "
             "ORDER BY display_name").fetchall():
         pub = custom_model_public(row)
-        if pub["key_set"]:
+        if pub["key_set"] or "hf.space" in (row["base_url"] or "").lower():
             out.append({"id": pub["id"], "label": pub["display_name"],
                         "provider": pub["provider"], "model": pub["model"],
                         "is_active": pub["id"] == active})

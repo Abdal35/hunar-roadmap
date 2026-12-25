@@ -17,3 +17,7 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
+      # Valid Fernet key (generate locally, paste in Render dashboard).
+      # Without it saved provider keys cannot decrypt after a restart.
+      - key: FERNET_KEY
+        sync: false

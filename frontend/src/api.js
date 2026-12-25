@@ -15,9 +15,14 @@ async function req(path, opts={}){
   // 401 -> redirect to /login, but ONLY when a token existed (an expired
   // session). A guest with no token must never be bounced to /login by an
   // accidental API call — the public Home page makes no such calls.
-  if(res.status===401){ const hadToken=!!t; clearAuth(); if(hadToken && !location.pathname.startsWith('/login') && !location.pathname.startsWith('/admin/login')) location.href='/login'; const e=new Error('Unauthorized'); e.status=401; throw e }
   let data=null; try{ data=await res.json() }catch{ data=null }
-  if(!res.ok){ const e=new Error((data&&(data.detail||data.error||data.message))||('Request failed '+res.status)); e.status=res.status; e.data=data; throw e }
+  if(res.status===401){ const hadToken=!!t; clearAuth(); if(hadToken && !location.pathname.startsWith('/login') && !location.pathname.startsWith('/admin/login')) location.href='/login';
+    let msg=data&&(data.detail||data.error||data.message);
+    if(Array.isArray(msg)) msg=msg.map(d=>d&&d.msg?d.msg:String(d)).join('; ');
+    const e=new Error(msg||'Unauthorized'); e.status=401; e.data=data; throw e }
+  if(!res.ok){ let msg=data&&(data.detail||data.error||data.message);
+    if(Array.isArray(msg)) msg=msg.map(d=>d&&d.msg?d.msg:String(d)).join('; ');
+    const e=new Error(msg||('Request failed '+res.status)); e.status=res.status; e.data=data; throw e }
   return data;
 }
 const j=(b)=>({method:'POST',body:JSON.stringify(b)});
@@ -76,6 +81,7 @@ export const api={
   adminActivateCustomModel:(slug)=>req('/admin/models/'+encodeURIComponent(slug)+'/activate',{method:'POST'}),
   adminFetchProviderModels:(provider,api_key,base_url)=>req('/admin/models/fetch',{...j({provider,api_key,base_url})}),
   adminReports:(date)=>req('/admin/reports?date='+encodeURIComponent(date)),
+  adminSubmissionFile:async(id)=>{ const t=getToken(); const res=await fetch('/api/admin/submissions/'+id+'/file',{headers:t?{Authorization:'Bearer '+t}:{}}); if(!res.ok) throw new Error('File download failed'); return res.blob() },
   adminActivity:()=>req('/admin/activity'),
   adminIntegrations:()=>req('/admin/integrations'),
   adminSaveIntegrations:(payload)=>req('/admin/integrations',{method:'PUT',body:JSON.stringify(payload)}),

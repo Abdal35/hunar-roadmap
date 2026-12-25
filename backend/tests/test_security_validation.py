@@ -431,6 +431,10 @@ def test_valid_flows_still_work():
         "skills": ["HTML"], "time_per_day": "2 hours",
         "duration": "2 months"})
     assert r.status_code == 200 and r.json()["complete"] is True
+    # Submission belongs to a real roadmap day: generate one first.
+    r = c.post("/api/roadmap/generate", headers=uh,
+               json={"goal": "Web Developer", "duration": "2 months"})
+    assert r.status_code == 200, r.text
     r = c.post("/api/tasks/1/submit", headers=uh,
                json={"link": "https://example.com", "text": "done"})
     assert r.status_code == 200, r.text

@@ -7,11 +7,11 @@ import PlanCard from '../components/PlanCard';
 import { useSavedPopup } from '../components/SavedPopup';
 import I from '../components/icons';
 
-function Toggle({on,onChange}){ return <button type="button" role="switch" aria-checked={on} onClick={()=>onChange(!on)} className={"w-12 h-7 rounded-full p-1 shrink-0 transition "+(on?'bg-[#7C3AED]':'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow transition "+(on?'ml-5':'ml-0')}/></button> }
+function Toggle({on,onChange,label}){ return <button type="button" role="switch" aria-checked={on} aria-label={label||"Toggle setting"} onClick={()=>onChange(!on)} className={"w-12 h-7 rounded-full p-1 shrink-0 transition "+(on?'bg-[#7C3AED]':'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow transition "+(on?'ml-5':'ml-0')}/></button> }
 function Row({title,sub,value,onToggle,action}){
   return <div className="hunar-row flex items-center gap-3 py-3 px-2 -mx-2 border-b border-[#EDE9FE] dark:border-white/5 last:border-0">
-    <div className="flex-1 min-w-0"><p className="text-sm font-semibold">{title}</p>{sub && <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{sub}</p>}</div>
-    {onToggle!==undefined ? <Toggle on={!!value} onChange={onToggle}/> : action}
+    <div className="flex-1 min-w-0"><p className="text-sm font-semibold">{title}</p>{sub && <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5 break-words">{sub}</p>}</div>
+    {onToggle!==undefined ? <Toggle on={!!value} onChange={onToggle} label={title}/> : action}
   </div>
 }
 // Every equal box ends the same way: an attractive theme-matched summary

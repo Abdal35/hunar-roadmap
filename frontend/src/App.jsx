@@ -21,6 +21,16 @@ import AdminProviders from './pages/admin/AdminProviders';
 import AdminReports from './pages/admin/AdminReports';
 import AdminSettings from './pages/admin/AdminSettings';
 
+function GuestOnly({children}){ return getToken() ? <Navigate to="/" replace/> : children }
+function NotFound(){
+  return <div className="min-h-dvh md:min-h-screen bg-[#EDE9FE] dark:bg-[#0A0A14] flex items-center justify-center p-6">
+    <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-8 max-w-md w-full text-center shadow-sm">
+      <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-4"/>
+      <h1 className="text-xl font-extrabold">Page not found</h1>
+      <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-2">This page does not exist. Check the link, or go back to your roadmap chat.</p>
+      <Link to="/" className="inline-block mt-5 bg-[#7C3AED] text-white font-bold px-6 py-3 rounded-full text-sm">Back to Home</Link>
+    </div></div>
+}
 function RequireAuth(){ return getToken() ? <ErrorBoundary><Outlet/></ErrorBoundary> : <Navigate to="/login" replace/> }
 function AdminAccessRequired(){
   return <div className="min-h-dvh md:min-h-screen bg-[#EDE9FE] dark:bg-[#0A0A14] flex items-center justify-center p-6">
@@ -40,9 +50,9 @@ function RequireAdmin(){
 function UserShell(){ return <Shell onNew={()=>window.dispatchEvent(new Event('hunar:newchat'))}/> }
 
 export default function App(){
-  return <ThemeProvider><BrowserRouter><Routes>
-    <Route path="/login" element={<Login/>}/>
-    <Route path="/register" element={<Register/>}/>
+  return <ThemeProvider><ErrorBoundary><BrowserRouter><Routes>
+    <Route path="/login" element={<GuestOnly><Login/></GuestOnly>}/>
+    <Route path="/register" element={<GuestOnly><Register/></GuestOnly>}/>
     <Route path="/forgot-password" element={<ForgotPassword/>}/>
     <Route path="/admin/login" element={<AdminLogin/>}/>
     {/* Home is PUBLIC: a guest lands on the welcome/chat page directly.
@@ -70,6 +80,6 @@ export default function App(){
         <Route path="/admin/settings" element={<AdminSettings/>}/>
       </Route>
     </Route>
-    <Route path="*" element={<Navigate to="/" replace/>}/>
-  </Routes></BrowserRouter></ThemeProvider>
+    <Route path="*" element={<NotFound/>}/>
+  </Routes></BrowserRouter></ErrorBoundary></ThemeProvider>
 }

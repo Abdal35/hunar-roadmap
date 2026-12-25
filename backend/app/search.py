@@ -53,8 +53,13 @@ def _norm_topic(topic: str) -> str:
 def _cache_get(conn, topic: str):
     try:
         row = conn.execute(
-            "SELECT links_json, video_json FROM search_cache WHERE topic = ?",
+            "SELECT links_json, video_json, fetched_at FROM search_cache WHERE topic = ?",
             (_norm_topic(topic),)).fetchone()
+        # Links go stale: refresh weekly instead of caching forever.
+        if row and row[2]:
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(row[2])
+            if age.days >= 7:
+                return None
     except Exception:
         return None
     if not row:
@@ -232,9 +237,14 @@ async def enrich_roadmap_links(conn, data: dict, goal: str = "") -> dict:
                     return norm, {"links": links, "video": video}
                 return norm, None
 
-        async with httpx.AsyncClient() as client:
-            results = await asyncio.gather(
-                *[run(n, t) for n, t in todo], return_exceptions=True)
+        try:
+            async with httpx.AsyncClient() as client:
+                results = await asyncio.gather(
+                    *[run(n, t) for n, t in todo], return_exceptions=True)
+        except Exception:
+            # Live search must never break roadmap generation: keep the
+            # existing curated links when the client itself cannot start.
+            return data
         for item in results:
             if isinstance(item, tuple) and item[1]:
                 norm, hit = item

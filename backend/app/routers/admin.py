@@ -3,10 +3,12 @@
 All endpoints require a JWT with is_admin=true (else 403).
 Never returns any API key value.
 """
+import os
 import re
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..auth import hash_password, require_admin
@@ -273,6 +275,19 @@ def patch_user(user_id: int, body: UserPatch, admin: dict = Depends(require_admi
         if row is None:
             raise HTTPException(status_code=404, detail="User not found")
         current = row_to_dict(row)
+        # Same guards as delete: the last admin must not demote or
+        # deactivate themselves (one wrong click = panel lockout).
+        if current.get("is_admin") and (body.is_admin is False or body.is_active is False):
+            admins = conn.execute(
+                "SELECT COUNT(*) FROM users WHERE is_admin = 1 AND is_active = 1").fetchone()[0]
+            if admins <= 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cannot demote or deactivate the last admin account")
+            if admin.get("id") == user_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="You cannot demote or deactivate your own admin account")
         if body.name is not None:
             if not body.name.strip():
                 raise HTTPException(status_code=400, detail="Name must not be empty")
@@ -636,7 +651,7 @@ class CustomModelCreate(BaseModel):
     provider: str = Field(max_length=50)
     model: str = Field(max_length=200)
     base_url: str | None = Field(default=None, max_length=500)
-    api_key: str = Field(max_length=4096)
+    api_key: str = Field(default="", max_length=4096)
     display_name: str | None = Field(default=None, max_length=100)
 
 
@@ -748,7 +763,8 @@ def activate_custom_model(slug: str, admin: dict = Depends(require_admin)):
         if row is None:
             raise HTTPException(status_code=404, detail="Custom model not found")
         from ..crypto import decrypt_key
-        if not decrypt_key(row["api_key_encrypted"] or ""):
+        if not decrypt_key(row["api_key_encrypted"] or "") and \
+                "hf.space" not in (row["base_url"] or "").lower():
             raise HTTPException(status_code=400, detail="Add an API key for this model first.")
         if not row["is_active"]:
             raise HTTPException(status_code=400, detail="This model is disabled.")
@@ -831,8 +847,14 @@ def reports(date: str = Query(default=None), admin: dict = Depends(require_admin
             cur = get_user_roadmap_slug(conn, u["id"])
             rm = get_roadmap(conn, cur["roadmap_slug"]) if cur and cur.get("roadmap_slug") else None
             total = rm["total_days"] if rm else 0
+            all_done = set()
+            for pr in conn.execute(
+                    "SELECT days_done FROM progress WHERE user_id = ?", (u["id"],)):
+                all_done.update(d for d in jloads(pr["days_done"], [])
+                                if isinstance(d, int) and 1 <= d <= total)
             users.append({"user_id": u["id"], "name": u["name"],
-                          "done": done, "remaining": max(total - done, 0),
+                          "done": done, "remaining": max(total - len(all_done), 0),
+                          "percent": round(len(all_done) / total * 100) if total else 0,
                           "streak": _streak_for(conn, u["id"], on_date)})
         gens = conn.execute(
             "SELECT * FROM activity WHERE kind = 'roadmap_generated' AND substr(created_at, 1, 10) = ? ORDER BY id DESC",
@@ -947,3 +969,23 @@ def change_own_password(body: ChangePasswordIn, admin: dict = Depends(require_ad
         return {"ok": True, "message": "Password changed."}
     finally:
         conn.close()
+
+
+@router.get("/submissions/{submission_id}/file")
+def download_submission_file(submission_id: int,
+                             admin: dict = Depends(require_admin)):
+    """Admin downloads a student's uploaded assignment file."""
+    conn = connect()
+    try:
+        row = conn.execute("SELECT * FROM submissions WHERE id = ?",
+                           (submission_id,)).fetchone()
+    finally:
+        conn.close()
+    if row is None or not row["filename"]:
+        raise HTTPException(status_code=404, detail="No file for this submission")
+    safe = "".join(c for c in row["filename"] if c.isalnum() or c in ("-", "_", "."))
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "..", "uploads", f"{row['user_id']}_{row['day']}_{safe}")
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Uploaded file not found")
+    return FileResponse(path, filename=row["filename"])

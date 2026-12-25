@@ -324,15 +324,8 @@ async def _call_claude(base_url, model, api_key, messages, timeout):
     return text, latency_ms
 
 
-async def llm_chat(conn, messages, timeout=120.0, provider_id=None):
-    """One chat completion through the ACTIVE provider.
-    Returns (text, latency_ms, provider_id, model). Raises
-    ProviderAuthError on 401/403 (and marks the provider down) or
-    LLMError on any other failure."""
-    resolved = (prov.resolve_provider(conn, provider_id) if provider_id
-                else prov.resolve_active_provider(conn))
+async def _call_resolved(resolved, messages, timeout):
     kind = resolved["kind"]
-    pid = resolved["provider_id"]
     tools = None
     if _is_trained_hunar(resolved):
         messages = _match_training_prompt(messages)
@@ -342,33 +335,63 @@ async def llm_chat(conn, messages, timeout=120.0, provider_id=None):
         # trained model 10 minutes. API providers keep their timeout
         # so a real error never leaves the user hanging.
         timeout = max(timeout, 600.0)
-    try:
-        if kind == "openai" and _is_hf_space(resolved["base_url"]):
-            text, latency = await _call_hf_space(
-                resolved["label"], resolved["base_url"], resolved["model"],
-                resolved["api_key"], messages, timeout)
-        elif kind == "openai":
-            text, latency = await _call_openai(
-                resolved["label"], resolved["base_url"], resolved["model"],
-                resolved["api_key"], messages, timeout, tools=tools)
-        elif kind == "gemini":
-            text, latency = await _call_gemini(
-                resolved["base_url"], resolved["model"], resolved["api_key"],
-                messages, timeout)
-        elif kind == "claude":
-            text, latency = await _call_claude(
-                resolved["base_url"], resolved["model"], resolved["api_key"],
-                messages, timeout)
-        else:
-            raise LLMError(f"Unknown provider kind '{kind}'")
-    except ProviderAuthError as e:
-        prov.set_provider_status(conn, pid, "down", str(e))
-        raise
-    except LLMError:
-        raise
-    prov.set_provider_status(conn, pid, "ok", "")
-    return text, latency, pid, resolved["model"]
+    if kind == "openai" and _is_hf_space(resolved["base_url"]):
+        return await _call_hf_space(
+            resolved["label"], resolved["base_url"], resolved["model"],
+            resolved["api_key"], messages, timeout)
+    if kind == "openai":
+        return await _call_openai(
+            resolved["label"], resolved["base_url"], resolved["model"],
+            resolved["api_key"], messages, timeout, tools=tools)
+    if kind == "gemini":
+        return await _call_gemini(
+            resolved["base_url"], resolved["model"], resolved["api_key"],
+            messages, timeout)
+    if kind == "claude":
+        return await _call_claude(
+            resolved["base_url"], resolved["model"], resolved["api_key"],
+            messages, timeout)
+    raise LLMError(f"Unknown provider kind '{kind}'")
 
+
+async def llm_chat(conn, messages, timeout=120.0, provider_id=None):
+    """One chat completion through the ACTIVE provider, failing over to
+    other configured providers when it is down / rate-limited / rejects
+    its key (free-tier caps must never surface to the user). An
+    explicitly user-chosen provider is honoured as-is, no failover.
+    Returns (text, latency_ms, provider_id, model)."""
+    first = (prov.resolve_provider(conn, provider_id) if provider_id
+             else prov.resolve_active_provider(conn))
+    candidates = [first]
+    if not provider_id:
+        seen = {first["provider_id"]}
+        for model in prov.list_chat_models(conn):
+            if model["id"] in seen:
+                continue
+            try:
+                candidates.append(prov.resolve_provider(conn, model["id"]))
+                seen.add(model["id"])
+            except Exception:
+                continue
+    last_error = None
+    for i, resolved in enumerate(candidates):
+        pid = resolved["provider_id"]
+        # Failover attempts get a shorter leash so a down provider never
+        # leaves the user hanging through several full timeouts.
+        attempt_timeout = timeout if i == 0 else min(timeout, 45.0)
+        try:
+            text, latency = await _call_resolved(
+                resolved, messages, attempt_timeout)
+        except ProviderAuthError as e:
+            prov.set_provider_status(conn, pid, "down", str(e))
+            last_error = e
+            continue
+        except LLMError as e:
+            last_error = e
+            continue
+        prov.set_provider_status(conn, pid, "ok", "")
+        return text, latency, pid, resolved["model"]
+    raise last_error or LLMError("No provider available")
 
 def _weeks_from_duration(duration):
     from .duration import weeks_from_duration

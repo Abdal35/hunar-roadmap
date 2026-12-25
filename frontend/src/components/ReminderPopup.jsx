@@ -48,6 +48,8 @@ export default function ReminderPopup(){
   const on=(k,d=true)=>settings[k]===undefined?d:!!settings[k];
   const permOn=on('perm_notif');
   const [rem,setRem]=useState(null);
+  const [siteReminders,setSiteReminders]=useState(true);
+  useEffect(()=>{ api.authConfig().then(c=>setSiteReminders(!c.site||c.site.reminders_enabled!==false)).catch(()=>{}) },[]);
   const [prog,setProg]=useState(null);
   const [now,setNow]=useState(()=>new Date());
   const [dismissed,setDismissed]=useState(()=>{ const o={}; try{ for(const k of ['assign','streak','daily','weekly']) o[k]=localStorage.getItem(dismissKey(k))==='1' }catch(e){} return o });
@@ -90,7 +92,7 @@ export default function ReminderPopup(){
     try{ new Notification('Hunar reminder',{body:`Day ${rem.day} task pending — ${rem.detail || rem.title}`}) }catch(e){}
   },[now,rem,permOn,settings.reminder_time]);
 
-  if(!getToken() || bars.length===0) return null;
+  if(!getToken() || !siteReminders || bars.length===0) return null;
   const dismiss=(kind)=>{ setDismissed(d=>({...d,[kind]:true})); try{ localStorage.setItem(dismissKey(kind),'1') }catch(e){} };
   return <div className="relative z-30 shrink-0">
     <style>{`@keyframes hunar-notif-shrink{from{width:100%}to{width:0%}}`}</style>

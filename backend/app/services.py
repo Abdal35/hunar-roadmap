@@ -255,6 +255,16 @@ def save_roadmap_row(conn, data: dict, is_library: int, created_by: str):
 def attach_roadmap(conn, user_id: int, slug: str):
     # A new roadmap always starts on Day 1 — no day is ever pre-completed.
     # (It used to start on Day 2, so Day 1 looked finished by itself.)
+    # Switching to a DIFFERENT roadmap resets day progress: tasks/progress
+    # are day-number based, so carrying them over would mark the new
+    # roadmap's days done and inflate percent. Re-attaching the same
+    # roadmap (exact reuse) keeps progress.
+    existing = conn.execute(
+        "SELECT roadmap_slug FROM user_roadmaps WHERE user_id = ?",
+        (user_id,)).fetchone()
+    if existing and existing["roadmap_slug"] != slug:
+        conn.execute("DELETE FROM tasks WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM progress WHERE user_id = ?", (user_id,))
     conn.execute(
         """INSERT INTO user_roadmaps (user_id, roadmap_slug, current_day, started_at)
            VALUES (?, ?, 1, ?)
@@ -437,6 +447,25 @@ def get_current_day(conn, user_id: int):
     return None, 1
 
 
+def advance_current_day(conn, user_id: int):
+    """Move current_day to the first day not yet done (capped at the
+    roadmap length). Called whenever a day is completed or reopened —
+    without this current_day stayed 1 forever and Tasks never moved
+    past Day 1."""
+    slug, _ = get_current_day(conn, user_id)
+    if not slug:
+        return 1
+    roadmap = get_roadmap(conn, slug)
+    total = (roadmap or {}).get("total_days") or 0
+    if not total:
+        return 1
+    done = _done_days_all(conn, user_id)
+    current = next((d for d in range(1, total + 1) if d not in done), total)
+    conn.execute("UPDATE user_roadmaps SET current_day = ? WHERE user_id = ?",
+                 (current, user_id))
+    return current
+
+
 def task_done_map(conn, user_id: int, day_no: int):
     rows = conn.execute(
         "SELECT kind, done FROM tasks WHERE user_id = ? AND day = ?",
@@ -492,8 +521,9 @@ def compute_progress(conn, user_id: int):
     total_days = roadmap["total_days"] if roadmap else 0
     if not roadmap:
         current_day = 0
-    done_days = _done_days_all(conn, user_id)
-    percent = round(len(done_days) / total_days * 100) if total_days else 0
+    done_days = {d for d in _done_days_all(conn, user_id)
+                 if 1 <= d <= total_days} if total_days else set()
+    percent = min(100, round(len(done_days) / total_days * 100)) if total_days else 0
 
     today = date.today()
     monday = today - timedelta(days=today.weekday())

@@ -65,12 +65,10 @@ def user_public(u: dict) -> dict:
 def seed_admin() -> dict | None:
     """Create the admin account from the environment on startup (login-only:
     the admin never registers). ADMIN_USERNAME (default 'Admin'),
-    ADMIN_PASSWORD (required — from the environment only, never a default)
-    and ADMIN_EMAIL (default admin@hunar.app). If ADMIN_PASSWORD is not set,
-    no admin account is created and a clear warning is logged. The env is
-    the source of truth: when the admin already exists, its password is
-    synced from ADMIN_PASSWORD (so a changed env password, or a DB restored
-    from a backup, still logs in) and is_admin is ensured. Returns the admin
+    ADMIN_PASSWORD (required to seed a new admin — from the environment
+    only, never a default) and ADMIN_EMAIL (default admin@hunar.app).
+    An existing admin keeps its stored password (panel changes survive
+    restarts); is_admin is ensured. Returns the admin
     user dict, or None when no account was created."""
     from .db import now_iso
 
@@ -97,12 +95,13 @@ def seed_admin() -> dict | None:
                       "non-admin user — the admin account was NOT created. Rename that user or "
                       "change ADMIN_USERNAME / ADMIN_EMAIL.")
                 return None
-            # The env is the source of truth: sync the password (so a changed
-            # ADMIN_PASSWORD, or a DB restored from a backup, still logs in),
-            # ensure is_admin, and normalise the username to the env value.
+            # Existing admin: keep the stored password — a password changed
+            # in the Admin Panel must survive restarts (it used to be
+            # silently overwritten from the env on every startup). The env
+            # password only seeds a NEW admin (e.g. fresh/ephemeral DB).
             conn.execute(
-                "UPDATE users SET username = ?, email = ?, password_hash = ?, is_admin = 1 WHERE id = ?",
-                (username, email, hash_password(password), user["id"]),
+                "UPDATE users SET username = ?, email = ?, is_admin = 1 WHERE id = ?",
+                (username, email, user["id"]),
             )
             conn.commit()
             user = row_to_dict(conn.execute(

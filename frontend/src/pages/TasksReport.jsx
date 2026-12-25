@@ -13,7 +13,7 @@ export default function TasksReport(){
   const [reminders,setReminders]=useState([]);
   const [roadmap,setRoadmap]=useState(null);
   const [submissions,setSubmissions]=useState([]);
-  const [text,setText]=useState(''); const [msg,setMsg]=useState(''); const [draft,setDraft]=useState('');
+  const [text,setText]=useState(()=>{ try{ return localStorage.getItem('hunar_task_draft')||'' }catch(e){ return '' } }); const [msg,setMsg]=useState(''); const [draft,setDraft]=useState(()=>{ try{ return localStorage.getItem('hunar_task_draft')||'' }catch(e){ return '' } });
   const [file,setFile]=useState(null); const [loadError,setLoadError]=useState(false);
   const loadSubmissions=()=>api.getSubmissions().then(d=>setSubmissions(d.submissions||[])).catch(()=>{});
   const loadTasks=()=>api.getTasksToday().then(t=>{ setTasks(t); setLoadError(false) }).catch(()=>setLoadError(true));
@@ -39,7 +39,7 @@ export default function TasksReport(){
       } else {
         await api.submitTask(tasks.assignment?.day||tasks.day, {text: trimmed, link: isUrl?trimmed:''});
       }
-      setMsg('Assignment submitted — well done!'); setText(''); setFile(null);
+      setMsg('Assignment submitted — well done!'); setText(''); setDraft(''); try{ localStorage.removeItem('hunar_task_draft') }catch(e){} setFile(null);
       loadSubmissions(); loadTasks(); loadProgress();
     }catch{ setMsg('Could not reach the backend — this was not sent yet. Please try again.') } };
   if(!tasks) return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">
@@ -95,7 +95,7 @@ export default function TasksReport(){
         {file && <span className="text-xs text-[#5B6472] dark:text-slate-400 self-center">Attached: {file.name}</span>}
       </div>
       <div className="flex gap-2 mt-3"><button className="flex-1 bg-[#7C3AED] text-white font-bold py-3 rounded-full text-sm">Submit assignment</button>
-        <button type="button" onClick={()=>{ setDraft(text); setMsg('Draft saved.') }} className="flex-1 bg-[#EDE9FE] dark:bg-white/10 text-[#7C3AED] dark:text-[#8B5CF6] font-bold py-3 rounded-full text-sm">Save draft</button></div>
+        <button type="button" onClick={()=>{ setDraft(text); try{ localStorage.setItem('hunar_task_draft',text) }catch(e){} setMsg('Draft saved.') }} className="flex-1 bg-[#EDE9FE] dark:bg-white/10 text-[#7C3AED] dark:text-[#8B5CF6] font-bold py-3 rounded-full text-sm">Save draft</button></div>
       {msg && <p className="text-green-600 text-sm font-semibold mt-2">{msg}</p>}
       {draft && <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-1">Draft: {draft.slice(0,80)}</p>}
     </form>

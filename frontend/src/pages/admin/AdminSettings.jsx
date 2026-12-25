@@ -8,10 +8,10 @@ import { useSavedPopup } from '../../components/SavedPopup';
 // header (title + one-line description) -> settings -> footer
 // (current-state summary on the left, the card's Save button bottom-right).
 function Field({ label, children }) { return <div><label className={adminLabel}>{label}</label>{children}</div> }
-function Toggle({ on, onChange }) { return <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className={"w-12 h-7 rounded-full p-1 shrink-0 transition " + (on ? 'bg-[#7C3AED]' : 'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow transition " + (on ? 'ml-5' : 'ml-0')} /></button> }
+function Toggle({ on, onChange, label }) { return <button type="button" role="switch" aria-checked={on} aria-label={label || "Toggle setting"} onClick={() => onChange(!on)} className={"w-12 h-7 rounded-full p-1 shrink-0 transition " + (on ? 'bg-[#7C3AED]' : 'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow transition " + (on ? 'ml-5' : 'ml-0')} /></button> }
 function Row({ title, sub, children }) {
   return <div className="flex items-center gap-3 py-3 border-b border-[#EDE9FE] dark:border-white/5 last:border-0">
-    <div className="flex-1 min-w-0"><p className="text-sm font-semibold">{title}</p>{sub && <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5">{sub}</p>}</div>
+    <div className="flex-1 min-w-0"><p className="text-sm font-semibold">{title}</p>{sub && <p className="text-xs text-[#5B6472] dark:text-slate-400 mt-0.5 break-words">{sub}</p>}</div>
     {children}
   </div>
 }
@@ -46,8 +46,23 @@ export default function AdminSettings() {
   }, []);
   const setS = (k, v) => setSite(x => ({ ...x, [k]: v }));
   const setI = (k, v) => setInteg(x => ({ ...x, [k]: v }));
+  const validateSite = () => {
+    if (!site) return '';
+    const ranges = { min_password_length: [4, 32], login_max_tries: [1, 10],
+      login_lockout_minutes: [1, 1440], reset_code_minutes: [5, 120] };
+    for (const [k, [lo, hi]] of Object.entries(ranges)) {
+      const v = Number(site[k]);
+      if (!Number.isInteger(v) || v < lo || v > hi)
+        return `${k.replaceAll('_', ' ')} must be between ${lo} and ${hi}.`;
+    }
+    if (site.support_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(site.support_email))
+      return 'Support email must be a valid email address.';
+    if (!String(site.site_name || '').trim()) return 'Site name must not be empty.';
+    return '';
+  };
   const saveSite = async (e) => {
     e?.preventDefault(); setSmsg('');
+    const bad = validateSite(); if (bad) { setSmsg(bad); return }
     try { const d = await api.adminSaveSiteSettings(site); setSite(d); setSmsg('Saved — the website and admin panel use these settings now.'); showSaved() }
     catch (e2) { setSmsg(e2.message || 'Save failed') }
   };
@@ -64,6 +79,7 @@ export default function AdminSettings() {
   };
   const saveAll = async () => {
     setAmsg('');
+    const bad = validateSite(); if (bad) { setAmsg(bad); return }
     try {
       if (site) { const d = await api.adminSaveSiteSettings(site); setSite(d) }
       if (integ) { const d = await api.adminSaveIntegrations(integ); setInteg({ ...d, smtp_password: '', tavily_api_key: '' }) }

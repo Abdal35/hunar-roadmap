@@ -268,6 +268,26 @@ def forgot_password(body: ForgotIn):
                 "Email service is not set up yet. Please contact Customer Service."))
         row = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
         if row is not None:
+            # Cooldown + hourly cap: without these, anyone could mail-bomb
+            # an address and reset the attempts counter for unlimited
+            # code-guessing rounds. Same reply either way (no probing).
+            now = datetime.now(timezone.utc)
+            conn.execute(
+                "DELETE FROM password_reset_requests WHERE created_at < ?",
+                ((now - timedelta(hours=1)).isoformat(),))
+            recent = conn.execute(
+                "SELECT created_at FROM password_reset_requests "
+                "WHERE email = ? ORDER BY created_at DESC", (email,)).fetchall()
+            if recent and (now - datetime.fromisoformat(
+                    recent[0]["created_at"])).total_seconds() < 60:
+                conn.commit()
+                return {"ok": True, "message": "If this email is registered, a 6-digit code has been sent to it."}
+            if len(recent) >= 5:
+                conn.commit()
+                return {"ok": True, "message": "If this email is registered, a 6-digit code has been sent to it."}
+            conn.execute(
+                "INSERT INTO password_reset_requests (email, created_at) VALUES (?, ?)",
+                (email, now.isoformat()))
             code = f"{_secrets.randbelow(1000000):06d}"
             reset_minutes = get_site_setting(conn, "reset_code_minutes")
             expires = (datetime.now(timezone.utc) + timedelta(minutes=reset_minutes)).isoformat()
