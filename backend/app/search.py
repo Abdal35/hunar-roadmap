@@ -99,7 +99,10 @@ def _pick(results):
                          "source": "YouTube", "duration": "", "url": url}
             continue
         if len(links) < 2 and all(url != l["url"] for l in links):
-            links.append({"label": title or host, "url": url})
+            # Label is the page TITLE shown in the app — never a raw URL.
+            if not title or title.startswith(("http://", "https://", "www.")):
+                title = host.removeprefix("www.")
+            links.append({"label": title, "url": url})
     return links, video
 
 

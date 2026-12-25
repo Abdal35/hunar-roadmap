@@ -5,6 +5,26 @@ import { allDays } from '../data';
 import I from '../components/icons';
 import { useSettings } from '../theme';
 
+// Resource rows show the link's TITLE, never the raw URL (a long URL used to
+// spill out of the box and over the Open button on mobile). When the saved
+// label is missing or is itself a URL, build a clean title from the address:
+// site name + page name, e.g. "Mozilla — Label element" or "Notes (PDF)".
+function linkTitle(l){
+  const label=(l?.label||'').trim();
+  const urlLike=/^(https?:\/\/|www\.)/i.test(label)||(!/\s/.test(label)&&/^[^\s]+\.[a-z]{2,}(\/\S*)?$/i.test(label));
+  if(label&&!urlLike) return label.replace(/\s*https?:\/\/\S+/gi,'').trim()||label;
+  try{
+    const u=new URL(l.url); const host=u.hostname.replace(/^www\./,'');
+    const site=host.split('.').slice(0,-1).pop()||host;
+    const siteName=site.charAt(0).toUpperCase()+site.slice(1);
+    const seg=decodeURIComponent(u.pathname.split('/').filter(Boolean).pop()||'');
+    const isPdf=/\.pdf$/i.test(seg);
+    const page=seg.replace(/\.(pdf|html?|php|aspx?)$/i,'').replace(/[-_+]+/g,' ').trim();
+    const pageName=page?page.charAt(0).toUpperCase()+page.slice(1):'';
+    return (pageName&&pageName.toLowerCase()!==site.toLowerCase()?siteName+' — '+pageName:siteName)+(isPdf?' (PDF)':'');
+  }catch{ return 'Study resource' }
+}
+
 
 function SubmitAssignment({day,onSubmit}){
   const [settings]=useSettings(); const camOff=settings.perm_cam===false;
@@ -78,15 +98,15 @@ export default function Roadmap(){
   const DayDetail=({d,weekTitle,flat})=>(
     <div className={(flat?'':'mt-3 bg-[#F5F3FF] dark:bg-white/5 rounded-xl p-4 ')+"text-left"}>
       <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">WHAT YOU'LL LEARN</p>
-      <ul className="mt-1.5 space-y-1 text-sm">{(d.learn||[]).map((l,i)=><li key={i} className="flex gap-2"><span className="text-[#7C3AED]">•</span>{l}</li>)}</ul>
+      <ul className="mt-1.5 space-y-1 text-sm">{(d.learn||[]).map((l,i)=><li key={i} className="flex gap-2"><span className="text-[#7C3AED] shrink-0">•</span><span className="flex-1 min-w-0 break-words">{l}</span></li>)}</ul>
       {d.video && <><p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-4">WATCH</p>
         <a href={d.video.url} target="_blank" rel="noreferrer" className="flex items-center gap-3 mt-1.5 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-xl p-3">
           <span className="w-9 h-9 rounded-full bg-[#7C3AED] text-white flex items-center justify-center shrink-0">{I.play({width:14,height:14})}</span>
-          <span className="flex-1 min-w-0"><b className="block text-sm truncate">{d.video.title}</b><span className="text-xs text-[#5B6472] dark:text-slate-400">{d.video.source} · YouTube · {d.video.duration} · Free</span></span><span className="text-[#7C3AED] text-sm font-bold">Watch</span></a></>}
+          <span className="flex-1 min-w-0"><b className="block text-sm truncate">{d.video.title}</b><span className="block text-xs text-[#5B6472] dark:text-slate-400 truncate">{d.video.source} · YouTube · {d.video.duration} · Free</span></span><span className="text-[#7C3AED] text-sm font-bold shrink-0 whitespace-nowrap">Watch</span></a></>}
       <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-4">STUDY RESOURCES</p>
-      <div className="mt-1.5 space-y-1.5">{(d.links||[]).map((l,i)=><a key={i} href={l.url} target="_blank" rel="noreferrer" className="flex justify-between bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3.5 py-2.5 text-sm font-semibold">{l.label}<span className="text-[#7C3AED]">Open ↗</span></a>)}</div>
+      <div className="mt-1.5 space-y-1.5">{(d.links||[]).map((l,i)=><a key={i} href={l.url} target="_blank" rel="noreferrer" className="flex items-center gap-3 bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-xl px-3.5 py-2.5 text-sm font-semibold"><span className="flex-1 min-w-0 break-words [overflow-wrap:anywhere]">{linkTitle(l)}</span><span className="text-[#7C3AED] shrink-0 whitespace-nowrap">Open ↗</span></a>)}</div>
       <p className="text-xs font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6] mt-4">ASSIGNMENT</p>
-      <p className="text-sm mt-1">{d.assignment}</p>
+      <p className="text-sm mt-1 break-words">{d.assignment}</p>
       <SubmitAssignment day={d.day} onSubmit={submitAssignment}/>
       <button onClick={()=>markDone(d.day)} disabled={done.includes(d.day)} className="w-full mt-3 bg-[#7C3AED] text-white font-bold py-3 rounded-full text-sm disabled:opacity-60">{done.includes(d.day)?'✓ Day '+d.day+' done':'I finished Day '+d.day+' — mark as done'}</button>
     </div>);
