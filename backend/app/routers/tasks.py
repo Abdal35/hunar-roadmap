@@ -2,7 +2,7 @@
 import os
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth import get_current_user
 from ..db import (connect, jdumps, jloads, log_activity, now_iso, today_str)
@@ -11,6 +11,14 @@ from ..services import build_today, task_done_map
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "uploads")
+
+MAX_DAY = 1000            # a roadmap day, never a negative/huge number
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+def _check_day(day: int):
+    if not 1 <= day <= MAX_DAY:
+        raise HTTPException(status_code=400, detail="Invalid day")
 
 
 def _record_day_progress(conn, user_id: int, day: int):
@@ -64,7 +72,7 @@ def today(user: dict = Depends(get_current_user)):
 
 
 class ToggleIn(BaseModel):
-    kind: str
+    kind: str = Field(max_length=20)
 
 
 @router.post("/{day}/toggle")
@@ -73,6 +81,7 @@ def toggle_task(day: int, body: ToggleIn, user: dict = Depends(get_current_user)
     task stays checked after a refresh. The assignment is not toggled here
     — it is completed by submitting it. If all three tasks end up done the
     day is recorded in progress; reopening one removes it again."""
+    _check_day(day)
     kind = (body.kind or "").strip()
     if kind not in ("watch", "read"):
         raise HTTPException(
@@ -121,6 +130,7 @@ def list_submissions(user: dict = Depends(get_current_user)):
 
 @router.post("/{day}/done")
 def mark_done(day: int, user: dict = Depends(get_current_user)):
+    _check_day(day)
     conn = connect()
     try:
         t = build_today(conn, user["id"])
@@ -142,23 +152,49 @@ def mark_done(day: int, user: dict = Depends(get_current_user)):
 @router.post("/{day}/submit")
 async def submit(day: int, request: Request, user: dict = Depends(get_current_user),
                  file: UploadFile | None = File(None)):
+    _check_day(day)
     link = text = None
     filename = None
     ctype = request.headers.get("content-type", "")
     if "application/json" in ctype:
-        body = await request.json()
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Invalid submission")
         link, text = body.get("link"), body.get("text")
     else:
         form = await request.form()
         link = form.get("link")
         text = form.get("text")
+    # link/text must be plain strings (a dict/list/int used to crash the
+    # SQLite insert with a 500) and reasonably sized.
+    for value, limit, label in ((link, 2000, "Link"), (text, 20000, "Text")):
+        if value is not None and not isinstance(value, str):
+            raise HTTPException(status_code=400, detail=f"{label} must be text")
+        if isinstance(value, str) and len(value) > limit:
+            raise HTTPException(status_code=400, detail=f"{label} is too long")
     if file is not None and file.filename:
-        filename = file.filename
+        filename = file.filename[:200]
         os.makedirs(UPLOAD_DIR, exist_ok=True)
         safe = "".join(c for c in filename if c.isalnum() or c in ("-", "_", "."))
         path = os.path.join(UPLOAD_DIR, f"{user['id']}_{day}_{safe}")
+        # Stream with a hard cap instead of reading an unbounded upload
+        # into memory.
+        size = 0
         with open(path, "wb") as f:
-            f.write(await file.read())
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    f.close()
+                    os.remove(path)
+                    raise HTTPException(
+                        status_code=400, detail="File is too large (max 10 MB)")
+                f.write(chunk)
     conn = connect()
     try:
         cur = conn.execute(

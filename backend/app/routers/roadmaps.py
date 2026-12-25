@@ -1,6 +1,6 @@
 """Roadmaps router: library list/detail, generate, current."""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth import get_current_user
 from ..db import (connect, get_roadmap, get_user_roadmap_slug, roadmap_row_to_dict)
@@ -37,8 +37,8 @@ def get_one(slug: str, user: dict = Depends(get_current_user)):
 
 
 class GenerateIn(BaseModel):
-    goal: str | None = None
-    duration: str | None = None
+    goal: str | None = Field(default=None, max_length=500)
+    duration: str | None = Field(default=None, max_length=50)
 
 
 @router.post("/api/roadmap/generate")

@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 log = logging.getLogger("hunar.auth")
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 from ..auth import create_token, get_current_user, hash_password, user_public, verify_password
 from ..db import connect, log_activity, now_iso, row_to_dict
@@ -34,16 +34,16 @@ def _valid_username(username: str) -> str | None:
 
 
 class RegisterIn(BaseModel):
-    name: str
-    username: str
+    name: str = Field(max_length=100)
+    username: str = Field(max_length=30)
     email: EmailStr
-    password: str
+    password: str = Field(max_length=256)
 
 
 class LoginIn(BaseModel):
-    identifier: str | None = None
-    email: str | None = None  # legacy alias for identifier
-    password: str
+    identifier: str | None = Field(default=None, max_length=254)
+    email: str | None = Field(default=None, max_length=254)  # legacy alias
+    password: str = Field(max_length=256)
 
 
 @router.post("/register")
@@ -57,6 +57,8 @@ def register(body: RegisterIn):
         conn0.close()
     if len(body.password) < min_len:
         raise HTTPException(status_code=400, detail=f"Password must be at least {min_len} characters")
+    if not body.name.strip():
+        raise HTTPException(status_code=400, detail="Name is required")
     err = _valid_username(body.username)
     if err:
         raise HTTPException(status_code=400, detail=err)
@@ -96,9 +98,12 @@ LOCKOUT_MINUTES = 60
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    # X-Forwarded-For is client-controlled unless a trusted proxy strips
+    # it, so trusting it let an attacker rotate the header and never hit
+    # the lockout. Use the real connection address only; behind the
+    # hosting proxy every client shares the proxy address, and the
+    # lockout key still includes the account identifier, so the lock
+    # stays per-account either way.
     return request.client.host if request.client else "unknown"
 
 
@@ -217,6 +222,7 @@ def delete_me(user: dict = Depends(get_current_user)):
 
 # ---- forgot password (email verification code) + Google sign-in --------
 import hashlib
+import hmac as _hmac
 import secrets as _secrets
 
 from .. import mailer
@@ -228,12 +234,12 @@ class ForgotIn(BaseModel):
 
 class ResetIn(BaseModel):
     email: EmailStr
-    code: str
-    new_password: str
+    code: str = Field(max_length=20)
+    new_password: str = Field(max_length=256)
 
 
 class GoogleIn(BaseModel):
-    credential: str
+    credential: str = Field(max_length=4096)
 
 
 @router.get("/config")
@@ -312,7 +318,9 @@ def reset_password(body: ResetIn):
             conn.execute("DELETE FROM password_resets WHERE email = ?", (email,))
             conn.commit()
             raise HTTPException(status_code=429, detail="Too many wrong codes. Request a new code.")
-        if hashlib.sha256(body.code.strip().encode()).hexdigest() != row["code_hash"]:
+        if not _hmac.compare_digest(
+                hashlib.sha256(body.code.strip().encode()).hexdigest(),
+                row["code_hash"]):
             conn.execute("UPDATE password_resets SET attempts = attempts + 1 WHERE email = ?",
                          (email,))
             conn.commit()

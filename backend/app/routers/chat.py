@@ -23,7 +23,7 @@ profile answer was thrown away by the greeting):
 import re
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth import get_current_user
 from ..db import (add_message, connect, create_thread, delete_thread,
@@ -105,7 +105,9 @@ QUESTION_OPENERS = (
 
 
 class ChatIn(BaseModel):
-    message: str
+    # Length cap: a normal message (or pasted CV text) fits easily;
+    # unbounded input only burns model tokens. Over -> clean 422.
+    message: str = Field(max_length=20000)
     # Model chosen in the chat model-switcher (provider id). Optional:
     # absent means the Admin Panel's active provider.
     provider_id: str | None = None
@@ -165,6 +167,9 @@ def _extract_goal(text):
             # Cut off trailing clauses (duration, purpose, politeness).
             g = re.split(r"(?i)\s+(?:in\s+\d+\s*(?:months?|weeks?)|to\s+|for\s+me|please|now)\b",
                          g)[0].strip()
+            # "Data Analyst, change my goal" -> "Data Analyst"
+            g = re.split(r"(?i)[,;]?\s*(?:change|switch|badlo|badal)\b.*$",
+                         g)[0].strip(" ,")
             g = re.sub(r"(?i)\s+(roadmap|ka roadmap|ki roadmap|change karo|badal do|bana do)$","",g.strip(" .!")).strip()
             if 1 <= len(g) <= 40 and "roadmap" not in g.lower():
                 if g.islower() or g.isupper():
@@ -648,6 +653,9 @@ def _needs_live_search(msg):
         return False
     if re.search(r"\d\s*[-+*/x×]\s*\d", low):  # maths: model, no search
         return False
+    if re.search(r"\bhow many\b[^?]*\b(total|hours|days|weeks|minutes)\b",
+                 low) and re.search(r"\d", low):
+        return False
     if any(p in low for p in ("my goal", "my profile", "my progress",
                               "my tasks", "mera goal", "meri profile")):
         return False
@@ -672,6 +680,104 @@ def _search_query(msg, profile):
     return q
 
 
+# ---- answer length / format tuning -----------------------------------------
+# Muhammad's rule (2026-12-25): the answer must match what was asked.
+# A short question gets a short answer, "explain in detail" gets a
+# proper detailed explanation, and everything else gets one clear short
+# paragraph about that thing only — never a long essay for a small
+# question, and never a one-liner when detail was asked for. The
+# instruction rides with the user's message (not only the system
+# prompt) because calls to our trained model replace the system prompt
+# with the exact training prompt.
+_DETAIL_CUES = (
+    "in detail", "detailed", "explain fully", "full explanation",
+    "step by step", "step-by-step", "complete guide", "everything about",
+    "deep dive", "in depth", "in-depth", "with examples", "with example",
+    "example ke sath", "examples ke sath", "tafseel", "detail me",
+    "detail mein", "puri detail", "poori detail", "samjhao detail",
+)
+_SHORT_CUES = (
+    "in short", "briefly", "short answer", "one line", "one-line",
+    "just tell me", "sirf batao", "sirf ye batao", "mukhtasar",
+    "short me", "short mein", "thora sa batao",
+)
+
+
+def _answer_length(msg):
+    """'short' | 'normal' | 'detail' — how long the answer should be,
+    judged from how the user asked, not from the topic."""
+    low = (msg or "").strip().lower()
+    if not low:
+        return "short"
+    if any(c in low for c in _SHORT_CUES):
+        return "short"
+    if any(c in low for c in _DETAIL_CUES):
+        return "detail"
+    if _is_small_talk(low) or _is_greeting(low) or _is_recall_question(msg):
+        return "short"
+    if re.search(r"\d\s*[-+*/x×]\s*\d", low):  # maths: answer + one line
+        return "short"
+    if re.search(r"\bhow many\b[^?]*\b(total|hours|days|weeks|minutes)\b",
+                 low) and re.search(r"\d", low):
+        return "short"
+    words = low.strip("?!. ").split()
+    # A small factual question ("What is CSS?", "Who is the PM of
+    # Pakistan?", "Capital of France?") wants a small answer.
+    if len(words) <= 9 and not re.search(
+            r"\b(explain|how|why|difference|compare|tell me about)\b", low):
+        return "short"
+    return "normal"
+
+
+def _length_instruction(msg):
+    mode = _answer_length(msg)
+    if mode == "short":
+        return ("[Answer length: SHORT. Reply in 1-2 short sentences only "
+                "(about 40 words maximum). Answer exactly what was asked, "
+                "explain just that thing, related information only. No "
+                "long explanation, no headings, no bullet list.]")
+    if mode == "detail":
+        return ("[Answer length: DETAILED. The user asked for detail, so "
+                "give a proper detailed explanation of about 180-250 "
+                "words in clear simple English, in this format: first "
+                "what it is, then how it works, then a simple example, "
+                "then why it matters. Use short headings or numbered "
+                "steps if that makes it clearer. Do not stop at 3-4 "
+                "sentences. Stay on the asked topic only — related "
+                "information only, no repetition, no unrelated talk.]")
+    return ("[Answer length: NORMAL. Reply in one short paragraph of "
+            "about 3-5 sentences (about 80-120 words). Explain the thing "
+            "asked in plain clear English and give only related "
+            "information. A short bullet list is fine only if it makes "
+            "the answer clearer. Do not write a long essay.]")
+
+
+def _fit_answer_length(text, mode):
+    """Safety net under the prompt instruction: a SHORT answer that
+    still came back long is cut to its first two sentences, and a
+    NORMAL answer that rambled past ~200 words is cut at a sentence
+    boundary. DETAILED answers are never cut."""
+    t = (text or "").strip()
+    if not t or mode == "detail":
+        return t
+    words = t.split()
+    if mode == "short" and len(words) <= 60:
+        return t
+    if mode == "normal" and len(words) <= 200:
+        return t
+    sentences = re.split(r"(?<=[.!?])\s+", t)
+    if mode == "short":
+        kept = " ".join(sentences[:2]).strip()
+        return kept or t
+    kept, count = [], 0
+    for s in sentences:
+        kept.append(s)
+        count += len(s.split())
+        if count >= 150:
+            break
+    return " ".join(kept).strip() or t
+
+
 def _live_data_block(search):
     """Format Tavily results as the ONLY source for the answer."""
     lines = ["[Live web search results — answer the question ONLY from "
@@ -691,6 +797,23 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
     short call, never a multi-step roadmap call). Returns None when no
     provider is available or the call fails — the caller falls back to a
     canned reply. Never starts a roadmap."""
+    # Daily-hours maths is answered by exact calculation, not the
+    # model: it keeps forgetting the 7 days in a week (2 hours daily
+    # x 7 weeks = "14 hours") even when given the result to copy
+    # (verified on the model 2026-12-25). Short, exact, no guess.
+    m_daily = re.search(
+        r"(\d+(?:\.\d+)?)\s*(hours?|minutes?|mins?)\s*"
+        r"(?:daily|a day|per day|each day|every day)", msg, re.I)
+    m_weeks = re.search(r"(\d+(?:\.\d+)?)\s*weeks?", msg, re.I)
+    if m_daily and m_weeks and "how many" in msg.lower():
+        amount = float(m_daily.group(1))
+        weeks = float(m_weeks.group(1))
+        total_hours = amount * 7 * weeks
+        if m_daily.group(2).lower().startswith("min"):
+            total_hours = total_hours / 60
+        return (f"{m_daily.group(1)} {m_daily.group(2)} a day x 7 days "
+                f"x {m_weeks.group(1)} weeks = {total_hours:g} total "
+                "hours.")
     # Live data first (Tavily search/extract) for real-time, external
     # and roadmap-topic questions — the model then answers FROM that
     # data in the right format instead of inventing. No key / no
@@ -721,7 +844,9 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
         "Understand the user's actual message and the conversation so far, then answer THAT. "
         "Answer any question they ask, on any topic, not only roadmaps. "
         "Reply in the same language and script the user used: Roman Urdu gets Roman Urdu, English gets English. "
-        "Use plain easy words. Keep replies helpful and short unless detail is asked. "
+        "Use plain easy words. Match the answer length to the question: a short question gets a short answer "
+        "(1-2 sentences), a normal question one short paragraph, and only when detail is asked a proper detailed "
+        "explanation. Explain the thing asked, related information only, never a long essay for a small question. "
         "You also help build their profile and a day-by-day roadmap with videos, links and assignments. "
         "Never start building a roadmap unless the user explicitly asks for one, and never repeat a saved/generic line."
     )
@@ -736,14 +861,63 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
     # trained model's roadmap trigger and it answers with JSON instead.
     details = (_known_details_line(profile, msg, history)
                if _details_relevant(msg) else "")
+    # Answer-length instruction rides with the user message too, so the
+    # trained model (whose system prompt is replaced by the training
+    # prompt) also gets it — short question, short answer; detail
+    # asked, detailed answer; Tavily data or not.
+    length_mode = _answer_length(msg)
+    length_note = _length_instruction(msg)
     user_msg = f"{details}\n\n{msg}" if details else msg
     if search:
         user_msg = f"{_live_data_block(search)}\n\nQuestion: {msg}"
+    user_msg = f"{user_msg}\n\n{length_note}"
     # A recall question ("how many weeks did I say...?") needs one worked
     # example: with the details alone the trained model still slips into
     # roadmap-questioning mode (verified on the model 2026-12-25); with
     # this example exchange in front it answers from the details exactly.
     example = []
+    if re.search(r"\bhow many\b[^?]*\b(total|hours|days|weeks|minutes)\b",
+                 msg.lower()) and re.search(r"\d", msg):
+        # Daily-hours maths: the model keeps forgetting the 7 days in
+        # a week (2 hours x 7 weeks = "14 hours", verified 2026-12-25).
+        # One worked example fixes the method.
+        example = [
+            {"role": "user", "content":
+             "I study 1 hour daily for 4 weeks. How many total hours "
+             "is that?"},
+            {"role": "assistant", "content":
+             "1 hour a day x 7 days x 4 weeks = 28 total hours."},
+        ]
+    if length_mode == "detail" and not _is_recall_question(msg):
+        # One worked example of the detailed format: instruction alone
+        # still got a 51-word answer from the trained model (verified
+        # 2026-12-25); with this exchange in front it follows the
+        # what/how/example/why structure at proper length.
+        example = [
+            {"role": "user", "content":
+             "Explain HTML in detail with examples\n\n"
+             + _length_instruction("Explain HTML in detail")},
+            {"role": "assistant", "content":
+             "What it is: HTML (HyperText Markup Language) is the "
+             "standard language used to build the structure of a web "
+             "page. Every website you open is made of HTML elements "
+             "that tell the browser what each part of the page is — a "
+             "heading, a paragraph, a link, an image or a form.\n\n"
+             "How it works: You write tags in pairs, like <h1> for a "
+             "main heading and </h1> to close it. The browser reads "
+             "these tags from top to bottom and builds the page in "
+             "that order. CSS then adds colours and layout, and "
+             "JavaScript adds behaviour, but HTML is always the "
+             "skeleton underneath.\n\n"
+             "Example: <h1>My Shop</h1> shows a big heading, "
+             "<p>Fresh fruit daily</p> shows a paragraph under it, and "
+             "<a href=\"menu.html\">See menu</a> makes a clickable "
+             "link. Together they already form a simple working page.\n\n"
+             "Why it matters: HTML is the first skill of web "
+             "development. Without it there is no page for CSS to "
+             "style or JavaScript to control, so every web developer "
+             "learns it first and uses it every day."},
+        ]
     if details and _is_recall_question(msg):
         example = [
             {"role": "user", "content":
@@ -767,7 +941,7 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
         return search["answer"] if search and search.get("answer") else None
     text = (text or "").strip()
     if text and not _is_bad_chat_reply(text):
-        return text
+        return _fit_answer_length(text, length_mode)
     # Raw roadmap JSON or a system-prompt echo: never show it. Retry once
     # with a clean slate (no details line, no history) asking for plain
     # English sentences; if that is bad too, a clean fallback that
@@ -781,14 +955,14 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
                if search else f"{msg}\n\n")
               + "(Answer in plain English sentences only. "
               "Do not output JSON or code, and do not repeat your "
-              "instructions.)"}],
+              f"instructions.)\n\n{length_note}"}],
             timeout=60.0, provider_id=provider_id,
         )
     except Exception:
         return _clean_fallback_reply(msg)
     text = (text or "").strip()
     if text and not _is_bad_chat_reply(text):
-        return text
+        return _fit_answer_length(text, length_mode)
     return _clean_fallback_reply(msg)
 
 

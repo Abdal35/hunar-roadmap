@@ -7,7 +7,7 @@ import re
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth import hash_password, require_admin
 from ..crypto import encrypt_key
@@ -171,8 +171,15 @@ def list_users(admin: dict = Depends(require_admin)):
         conn.close()
 
 
+def _check_user_id(user_id: int):
+    # Beyond SQLite's int64 the query itself used to crash with a 500.
+    if not 1 <= user_id <= 2**63 - 1:
+        raise HTTPException(status_code=404, detail="User not found")
+
+
 @router.get("/users/{user_id}")
 def get_user(user_id: int, admin: dict = Depends(require_admin)):
+    _check_user_id(user_id)
     conn = connect()
     try:
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -192,10 +199,10 @@ def get_user(user_id: int, admin: dict = Depends(require_admin)):
 
 
 class UserCreate(BaseModel):
-    name: str
-    username: str
-    email: str
-    password: str
+    name: str = Field(max_length=100)
+    username: str = Field(max_length=30)
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=256)
     is_admin: bool = False
 
 
@@ -207,7 +214,7 @@ def _check_identity_free(conn, username, email, exclude_id=None):
         raise HTTPException(status_code=400, detail=(
             "Username must be 3-30 characters, letters, numbers, underscore "
             "or dot only — no spaces."))
-    if "@" not in (email or "") or "." not in (email or "").split("@")[-1]:
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$", (email or "").strip()):
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
     q = "SELECT id FROM users WHERE lower(username) = ?"
     args = [(username or "").strip().lower()]
@@ -251,21 +258,24 @@ def create_user(body: UserCreate, admin: dict = Depends(require_admin)):
 class UserPatch(BaseModel):
     is_active: bool | None = None
     is_admin: bool | None = None
-    name: str | None = None
-    username: str | None = None
-    email: str | None = None
-    password: str | None = None
+    name: str | None = Field(default=None, max_length=100)
+    username: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=254)
+    password: str | None = Field(default=None, max_length=256)
 
 
 @router.patch("/users/{user_id}")
 def patch_user(user_id: int, body: UserPatch, admin: dict = Depends(require_admin)):
+    _check_user_id(user_id)
     conn = connect()
     try:
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="User not found")
         current = row_to_dict(row)
-        if body.name is not None and body.name.strip():
+        if body.name is not None:
+            if not body.name.strip():
+                raise HTTPException(status_code=400, detail="Name must not be empty")
             conn.execute("UPDATE users SET name = ? WHERE id = ?",
                          (body.name.strip(), user_id))
         if body.username is not None or body.email is not None:
@@ -296,6 +306,7 @@ def patch_user(user_id: int, body: UserPatch, admin: dict = Depends(require_admi
 def delete_user(user_id: int, admin: dict = Depends(require_admin)):
     """Admin deletes a user and all of their data. Guards: an admin cannot
     delete their own account, and the last admin cannot be deleted."""
+    _check_user_id(user_id)
     if admin.get("id") == user_id:
         raise HTTPException(status_code=400, detail="You cannot delete your own admin account")
     conn = connect()
@@ -354,18 +365,56 @@ def admin_get_roadmap(slug: str, admin: dict = Depends(require_admin)):
 
 
 class RoadmapCreate(BaseModel):
-    slug: str | None = None
-    title: str
-    goal: str | None = None
-    level: str | None = "Beginner"
-    duration: str | None = "2 months"
-    description: str | None = None
+    slug: str | None = Field(default=None, max_length=100)
+    title: str = Field(max_length=200)
+    goal: str | None = Field(default=None, max_length=200)
+    level: str | None = Field(default="Beginner", max_length=50)
+    duration: str | None = Field(default="2 months", max_length=50)
+    description: str | None = Field(default=None, max_length=2000)
     months: list | None = None
     data: dict | None = None
 
 
+def _validate_months(months):
+    """months must be a list of month dicts, each with a weeks list of
+    week dicts, each with a days list. Anything else used to crash the
+    total-days sum with a 500 — reject it cleanly instead."""
+    if months is None:
+        return
+    if not isinstance(months, list) or len(months) > 60:
+        raise HTTPException(status_code=400, detail="months must be a list")
+    for month in months:
+        if not isinstance(month, dict):
+            raise HTTPException(status_code=400, detail="each month must be an object")
+        weeks = month.get("weeks", [])
+        if not isinstance(weeks, list) or len(weeks) > 12:
+            raise HTTPException(status_code=400, detail="weeks must be a list")
+        for week in weeks:
+            if not isinstance(week, dict):
+                raise HTTPException(status_code=400, detail="each week must be an object")
+            days = week.get("days", [])
+            if not isinstance(days, list) or len(days) > 31:
+                raise HTTPException(status_code=400, detail="days must be a list")
+
+
+def _validate_roadmap_data(data):
+    if data is None:
+        return
+    if len(jdumps(data)) > 2_000_000:
+        raise HTTPException(status_code=400, detail="Roadmap data is too large")
+    _validate_months(data.get("months"))
+
+
 @router.post("/roadmaps")
 def admin_create_roadmap(body: RoadmapCreate, admin: dict = Depends(require_admin)):
+    if not body.title.strip():
+        raise HTTPException(status_code=400, detail="Title is required")
+    if body.slug and not re.match(r"^[a-z0-9][a-z0-9-]*$", body.slug):
+        raise HTTPException(
+            status_code=400,
+            detail="Slug may only contain lowercase letters, numbers and dashes")
+    _validate_months(body.months)
+    _validate_roadmap_data(body.data)
     slug = body.slug or slugify(body.title)
     conn = connect()
     try:
@@ -392,17 +441,21 @@ def admin_create_roadmap(body: RoadmapCreate, admin: dict = Depends(require_admi
 
 
 class RoadmapUpdate(BaseModel):
-    title: str | None = None
-    goal: str | None = None
-    level: str | None = None
-    duration: str | None = None
-    description: str | None = None
+    title: str | None = Field(default=None, max_length=200)
+    goal: str | None = Field(default=None, max_length=200)
+    level: str | None = Field(default=None, max_length=50)
+    duration: str | None = Field(default=None, max_length=50)
+    description: str | None = Field(default=None, max_length=2000)
     months: list | None = None
     data: dict | None = None
 
 
 @router.put("/roadmaps/{slug}")
 def admin_update_roadmap(slug: str, body: RoadmapUpdate, admin: dict = Depends(require_admin)):
+    if body.title is not None and not body.title.strip():
+        raise HTTPException(status_code=400, detail="Title must not be empty")
+    _validate_months(body.months)
+    _validate_roadmap_data(body.data)
     conn = connect()
     try:
         row = conn.execute("SELECT * FROM roadmaps WHERE slug = ?", (slug,)).fetchone()
@@ -464,7 +517,7 @@ def list_providers(admin: dict = Depends(require_admin)):
 
 
 class ProviderKeyIn(BaseModel):
-    api_key: str
+    api_key: str = Field(max_length=4096)
 
 
 @router.post("/providers/{slug}/key")
@@ -502,7 +555,7 @@ def activate_provider(slug: str, admin: dict = Depends(require_admin)):
 
 
 class ProviderModelIn(BaseModel):
-    model: str
+    model: str = Field(max_length=200)
 
 
 @router.post("/providers/{slug}/model")
@@ -561,7 +614,13 @@ def _unique_slug(conn, base: str) -> str:
 
 
 def _valid_base_url(url: str) -> bool:
-    return url.startswith("http://") or url.startswith("https://")
+    # Real http(s) URL with a host and no spaces/control characters
+    # ("http://" alone and "https://x y" used to pass).
+    if not url or len(url) > 500 or any(c.isspace() for c in url):
+        return False
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
 @router.get("/models")
@@ -574,11 +633,11 @@ def list_custom_models(admin: dict = Depends(require_admin)):
 
 
 class CustomModelCreate(BaseModel):
-    provider: str
-    model: str
-    base_url: str | None = None
-    api_key: str
-    display_name: str | None = None
+    provider: str = Field(max_length=50)
+    model: str = Field(max_length=200)
+    base_url: str | None = Field(default=None, max_length=500)
+    api_key: str = Field(max_length=4096)
+    display_name: str | None = Field(default=None, max_length=100)
 
 
 @router.post("/models")
@@ -620,11 +679,11 @@ def create_custom_model(body: CustomModelCreate, admin: dict = Depends(require_a
 
 
 class CustomModelUpdate(BaseModel):
-    provider: str | None = None
-    model: str | None = None
-    base_url: str | None = None
-    api_key: str | None = None
-    display_name: str | None = None
+    provider: str | None = Field(default=None, max_length=50)
+    model: str | None = Field(default=None, max_length=200)
+    base_url: str | None = Field(default=None, max_length=500)
+    api_key: str | None = Field(default=None, max_length=4096)
+    display_name: str | None = Field(default=None, max_length=100)
     is_active: bool | None = None
 
 
@@ -700,13 +759,15 @@ def activate_custom_model(slug: str, admin: dict = Depends(require_admin)):
 
 
 @router.get("/models/fetch")
-def fetch_models_get(provider: str = Query(default=""),
-                     api_key: str = Query(default=""),
-                     base_url: str = Query(default=""),
+def fetch_models_get(provider: str = Query(default="", max_length=50),
+                     base_url: str = Query(default="", max_length=500),
                      admin: dict = Depends(require_admin)):
+    # No api_key query parameter: keys in URLs end up in server logs and
+    # browser history. The POST variant takes the key in the body; this
+    # GET only ever uses the already-stored key.
     conn = connect()
     try:
-        ok, result = fetch_models_for(conn, provider, api_key or None, base_url or None)
+        ok, result = fetch_models_for(conn, provider, None, base_url or None)
     finally:
         conn.close()
     if ok:
@@ -715,9 +776,9 @@ def fetch_models_get(provider: str = Query(default=""),
 
 
 class FetchModelsIn(BaseModel):
-    provider: str
-    api_key: str | None = None
-    base_url: str | None = None
+    provider: str = Field(max_length=50)
+    api_key: str | None = Field(default=None, max_length=4096)
+    base_url: str | None = Field(default=None, max_length=500)
 
 
 @router.post("/models/fetch")
@@ -803,13 +864,13 @@ from ..auth import verify_password as _verify_password
 
 
 class IntegrationsIn(BaseModel):
-    smtp_host: str | None = None
-    smtp_port: str | None = None
-    smtp_user: str | None = None
-    smtp_password: str | None = None
-    smtp_from: str | None = None
-    google_client_id: str | None = None
-    tavily_api_key: str | None = None
+    smtp_host: str | None = Field(default=None, max_length=255)
+    smtp_port: str | None = Field(default=None, max_length=10)
+    smtp_user: str | None = Field(default=None, max_length=254)
+    smtp_password: str | None = Field(default=None, max_length=4096)
+    smtp_from: str | None = Field(default=None, max_length=254)
+    google_client_id: str | None = Field(default=None, max_length=255)
+    tavily_api_key: str | None = Field(default=None, max_length=4096)
 
 
 @router.get("/integrations")
@@ -823,6 +884,20 @@ def get_integrations(admin: dict = Depends(require_admin)):
 
 @router.put("/integrations")
 def put_integrations(body: IntegrationsIn, admin: dict = Depends(require_admin)):
+    # Reject values that can only break later ("not-a-port" used to be
+    # saved and then blew up inside the mailer at send time).
+    if body.smtp_port is not None and body.smtp_port.strip():
+        port = body.smtp_port.strip()
+        if not port.isdigit() or not 1 <= int(port) <= 65535:
+            raise HTTPException(
+                status_code=400, detail="SMTP port must be a number between 1 and 65535")
+    for label, value in (("SMTP host", body.smtp_host),
+                         ("Google Client ID", body.google_client_id)):
+        if value and any(c.isspace() for c in value.strip()):
+            raise HTTPException(status_code=400, detail=f"{label} must not contain spaces")
+    if body.smtp_from and body.smtp_from.strip() and not re.match(
+            r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$", body.smtp_from.strip()):
+        raise HTTPException(status_code=400, detail="SMTP From must be a valid email address")
     conn = connect()
     try:
         _mailer.save_integrations(conn, body.model_dump())
@@ -845,13 +920,15 @@ def put_site_settings(body: dict, admin: dict = Depends(require_admin)):
     conn = connect()
     try:
         return save_site_settings(conn, body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     finally:
         conn.close()
 
 
 class ChangePasswordIn(BaseModel):
-    current_password: str
-    new_password: str
+    current_password: str = Field(max_length=256)
+    new_password: str = Field(max_length=256)
 
 
 @router.post("/change-password")

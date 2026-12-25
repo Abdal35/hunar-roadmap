@@ -84,14 +84,14 @@ export default function AdminUsers(){
     {loaded && users.length===0 && !offline && <p className="text-sm text-[#5B6472] dark:text-slate-400 mt-4">No users yet — registered users will appear here.</p>}
     {shown.length>0 && <div className="hidden md:block bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl mt-4 shadow-sm overflow-x-auto">
       <table className="w-full text-sm min-w-[820px]"><thead><tr className="text-left text-xs text-[#5B6472] dark:text-slate-400 border-b border-[#DDD6FE] dark:border-[#262640]">
-        <th className="px-4 py-3">Name</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Goal</th><th className="px-4 py-3">Level</th><th className="px-4 py-3">Roadmap</th><th className="px-4 py-3">Progress</th><th className="px-4 py-3">Joined</th><th className="px-4 py-3">Active</th><th className="px-4 py-3">Actions</th></tr></thead>
+        <th className="px-3 py-3">Name</th><th className="px-3 py-3">Email</th><th className="px-3 py-3">Goal</th><th className="px-3 py-3">Level</th><th className="px-3 py-3">Roadmap</th><th className="px-3 py-3">Progress</th><th className="px-3 py-3">Joined</th><th className="px-3 py-3">Active</th><th className="px-3 py-3">Actions</th></tr></thead>
       <tbody>{shown.map(u=><tr key={u.id} onClick={()=>open(u)} className="border-b border-[#EDE9FE] dark:border-white/5 last:border-0 hover:bg-[#F5F3FF] dark:hover:bg-white/5 cursor-pointer">
-        <td className="px-4 py-3 font-semibold">{txt(u.name)}{u.is_admin?' 👑':''}</td><td className="px-4 py-3 text-[#5B6472] dark:text-slate-400">{txt(u.email)}</td>
-        <td className="px-4 py-3">{txt(u.goal)}</td><td className="px-4 py-3">{txt(u.level)}</td><td className="px-4 py-3">{roadmapTitle(u.current_roadmap)}</td>
-        <td className="px-4 py-3"><div className="flex items-center gap-2"><div className="w-16 h-2 rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden"><i className="block h-full bg-[#7C3AED]" style={{width:pct(u.progress_percent)+'%'}}/></div>{pct(u.progress_percent)}%</div></td>
-        <td className="px-4 py-3 text-[#5B6472] dark:text-slate-400">{joined(u.joined_at)}</td>
-        <td className="px-4 py-3" onClick={e=>e.stopPropagation()}><button onClick={()=>toggleActive(u)} role="switch" aria-checked={!!u.is_active} title={u.is_active?'Deactivate user':'Activate user'} className={"w-11 h-6 rounded-full p-0.5 "+(u.is_active?'bg-[#7C3AED]':'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow "+(u.is_active?'ml-5':'ml-0')}/></button></td>
-        <td className="px-4 py-3" onClick={e=>e.stopPropagation()}>
+        <td className="px-3 py-3 font-semibold">{txt(u.name)}{u.is_admin?' 👑':''}</td><td className="px-3 py-3 text-[#5B6472] dark:text-slate-400">{txt(u.email)}</td>
+        <td className="px-3 py-3">{txt(u.goal)}</td><td className="px-3 py-3">{txt(u.level)}</td><td className="px-3 py-3">{roadmapTitle(u.current_roadmap)}</td>
+        <td className="px-3 py-3"><div className="flex items-center gap-2"><div className="w-12 h-2 rounded-full bg-[#EDE9FE] dark:bg-white/10 overflow-hidden"><i className="block h-full bg-[#7C3AED]" style={{width:pct(u.progress_percent)+'%'}}/></div>{pct(u.progress_percent)}%</div></td>
+        <td className="px-3 py-3 text-[#5B6472] dark:text-slate-400">{joined(u.joined_at)}</td>
+        <td className="px-3 py-3" onClick={e=>e.stopPropagation()}><button onClick={()=>toggleActive(u)} role="switch" aria-checked={!!u.is_active} title={u.is_active?'Deactivate user':'Activate user'} className={"w-11 h-6 rounded-full p-0.5 "+(u.is_active?'bg-[#7C3AED]':'bg-[#DDD6FE] dark:bg-white/20')}><span className={"block w-5 h-5 rounded-full bg-white shadow "+(u.is_active?'ml-5':'ml-0')}/></button></td>
+        <td className="px-3 py-3" onClick={e=>e.stopPropagation()}>
           <div className="flex gap-2 items-center">
             <button onClick={()=>open(u)} className="inline-flex items-center gap-1 text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">{I.eye({width:15,height:15})} View</button>
             <button onClick={()=>{open(u); setEditing(true);}} className="text-[#7C3AED] dark:text-[#8B5CF6] text-[13px] font-bold">Edit</button>

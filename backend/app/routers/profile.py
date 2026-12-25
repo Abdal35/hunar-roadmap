@@ -1,6 +1,8 @@
 """Profile router."""
+from typing import Annotated
+
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth import get_current_user
 from ..db import (connect, get_profile_row, profile_is_complete, profile_to_dict,
@@ -10,18 +12,22 @@ from ..site_settings import get_site_settings
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
 
+_Short = Annotated[str, Field(max_length=100)]
+_Tag = Annotated[str, Field(max_length=100)]
+
+
 class ProfileIn(BaseModel):
-    name: str | None = None
-    goal: str | None = None
-    level: str | None = None
-    skills: list[str] | None = None
-    time_per_day: str | None = None
-    duration: str | None = None
-    learning_style: str | None = None
-    language: str | None = None
-    interests: list[str] | None = None
-    experience: str | None = None
-    summary: str | None = None
+    name: _Short | None = None
+    goal: Annotated[str, Field(max_length=200)] | None = None
+    level: Annotated[str, Field(max_length=50)] | None = None
+    skills: Annotated[list[_Tag], Field(max_length=50)] | None = None
+    time_per_day: Annotated[str, Field(max_length=50)] | None = None
+    duration: Annotated[str, Field(max_length=50)] | None = None
+    learning_style: _Short | None = None
+    language: Annotated[str, Field(max_length=50)] | None = None
+    interests: Annotated[list[_Tag], Field(max_length=50)] | None = None
+    experience: Annotated[str, Field(max_length=1000)] | None = None
+    summary: Annotated[str, Field(max_length=2000)] | None = None
 
 
 @router.get("")

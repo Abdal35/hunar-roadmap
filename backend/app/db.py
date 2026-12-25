@@ -411,7 +411,14 @@ def create_thread(conn, user_id, title="New chat"):
     return thread_to_dict(row, 0)
 
 
+def _valid_id(value) -> bool:
+    """True for ids SQLite can bind (a huge path id used to 500)."""
+    return isinstance(value, int) and 1 <= value <= 2**63 - 1
+
+
 def get_thread(conn, user_id, thread_id):
+    if not _valid_id(thread_id):
+        return None
     row = conn.execute(
         "SELECT * FROM chat_threads WHERE id = ? AND user_id = ?", (thread_id, user_id)
     ).fetchone()
@@ -419,6 +426,8 @@ def get_thread(conn, user_id, thread_id):
 
 
 def get_thread_messages(conn, thread_id):
+    if not _valid_id(thread_id):
+        return []
     rows = conn.execute(
         "SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY id",
         (thread_id,),
@@ -472,6 +481,8 @@ def rename_thread(conn, user_id, thread_id, title):
     changes — updated_at is left alone so renaming does not reorder history.
     Returns the updated thread dict, or None when the thread is not the
     user's."""
+    if not _valid_id(thread_id):
+        return None
     title = (title or "").strip()
     if not title:
         raise ValueError("Title must not be empty")
@@ -483,6 +494,8 @@ def rename_thread(conn, user_id, thread_id, title):
 
 
 def delete_thread(conn, user_id, thread_id):
+    if not _valid_id(thread_id):
+        return
     conn.execute("DELETE FROM chat_messages WHERE thread_id = ?", (thread_id,))
     conn.execute("DELETE FROM chat_threads WHERE id = ? AND user_id = ?", (thread_id, user_id))
     conn.commit()

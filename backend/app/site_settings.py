@@ -72,11 +72,57 @@ def get_site_setting(conn, key):
     return _coerce(key, get_setting(conn, "site_" + key, None))
 
 
+def _validate(key, value):
+    """Strict check for values coming FROM the admin panel. Reading stays
+    lenient (_coerce), but saving garbage must fail loudly with a 400
+    instead of silently flipping a toggle off or resetting a number to
+    its default. Raises ValueError with a user-facing message."""
+    _default, kind, rule = DEFS[key]
+    if kind == "bool":
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str) and value.strip().lower() in (
+                "1", "0", "true", "false", "yes", "no", "on", "off"):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        raise ValueError(f"{key} must be true or false")
+    if kind == "int":
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
+            raise ValueError(f"{key} must be a whole number")
+        try:
+            v = int(str(value).strip())
+        except ValueError:
+            raise ValueError(f"{key} must be a whole number")
+        lo, hi = rule
+        if not lo <= v <= hi:
+            raise ValueError(f"{key} must be between {lo} and {hi}")
+        return v
+    if kind == "choice":
+        if value not in rule:
+            raise ValueError(f"{key} must be one of: {', '.join(rule)}")
+        return value
+    # plain string
+    if not isinstance(value, str):
+        raise ValueError(f"{key} must be text")
+    v = value.strip()
+    if len(v) > rule:
+        raise ValueError(f"{key} must be at most {rule} characters")
+    if key == "site_name" and not v:
+        raise ValueError("site_name must not be empty")
+    if key == "support_email" and v and (
+            "@" not in v or "." not in v.split("@")[-1] or " " in v):
+        raise ValueError("support_email must be a valid email address")
+    return v
+
+
 def save_site_settings(conn, data: dict) -> dict:
+    # Validate everything first: a bad value rejects the whole save, so
+    # the panel never ends up half-updated.
+    cleaned = {}
     for key, value in (data or {}).items():
         if key not in DEFS or value is None:
             continue
-        v = _coerce(key, value)
+        cleaned[key] = _validate(key, value)
+    for key, v in cleaned.items():
         if DEFS[key][1] == "bool":
             v = "1" if v else "0"
         set_setting(conn, "site_" + key, str(v))

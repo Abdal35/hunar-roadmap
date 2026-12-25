@@ -11,7 +11,16 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .db import connect, row_to_dict
 
-JWT_SECRET = os.environ.get("JWT_SECRET", "change-me-dev-only")
+# Never fall back to a known/guessable secret: with a published default
+# anyone could forge an admin token. When JWT_SECRET is not set, use a
+# random per-process secret (tokens simply stop working on restart, the
+# same trade-off crypto.py makes for FERNET_KEY) and warn loudly.
+JWT_SECRET = (os.environ.get("JWT_SECRET") or "").strip()
+if not JWT_SECRET:
+    JWT_SECRET = secrets.token_urlsafe(48)
+    print("WARNING: JWT_SECRET is not set — using a random per-process "
+          "secret. Logins will not survive a restart. Set JWT_SECRET in "
+          "the backend environment.")
 JWT_ALG = "HS256"
 JWT_EXP_DAYS = 7
 
@@ -123,9 +132,17 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(_bearer
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
+    # A malformed subject (missing / non-numeric / beyond SQLite's int64)
+    # is simply an invalid token — never a 500.
+    try:
+        user_id = int(payload.get("sub"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid token")
+    if not 1 <= user_id <= 2**63 - 1:
+        raise HTTPException(status_code=401, detail="Invalid token")
     conn = connect()
     try:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (int(payload["sub"]),)).fetchone()
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     finally:
         conn.close()
     if row is None:
