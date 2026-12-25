@@ -22,7 +22,27 @@ if not JWT_SECRET:
           "secret. Logins will not survive a restart. Set JWT_SECRET in "
           "the backend environment.")
 JWT_ALG = "HS256"
-JWT_EXP_DAYS = 7
+
+# Session expiry (Muhammad's security requirement, 2026-12-25): nobody
+# stays logged in forever. A token dies after an IDLE window with no
+# activity (the frontend refreshes it while the person is actively
+# using the site — see POST /api/auth/refresh), and never lives past an
+# ABSOLUTE cap counted from the original login, however active. Admin
+# sessions are deliberately short; user sessions are longer but still
+# end the same day, so opening the site tomorrow asks for login again.
+# Expiry only ends the session — the account, roadmap and all data stay
+# saved in the database and come back on the next login.
+ADMIN_IDLE_MINUTES = 15
+ADMIN_ABSOLUTE_MINUTES = 2 * 60
+USER_IDLE_MINUTES = 2 * 60
+USER_ABSOLUTE_MINUTES = 12 * 60
+
+
+def session_limits(user: dict) -> tuple[int, int]:
+    """(idle_minutes, absolute_minutes) for this account."""
+    if user.get("is_admin"):
+        return ADMIN_IDLE_MINUTES, ADMIN_ABSOLUTE_MINUTES
+    return USER_IDLE_MINUTES, USER_ABSOLUTE_MINUTES
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -42,8 +62,18 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-def create_token(user: dict) -> str:
+def create_token(user: dict, auth_time: int | None = None) -> str:
+    """Issue a session token. ``exp`` is the idle deadline (now + idle
+    window); ``abs_exp`` is the hard cap from the original login
+    (``auth_time``). A refresh passes the original ``auth_time`` so the
+    absolute cap never moves — activity extends idle time only."""
     now = datetime.now(timezone.utc)
+    now_ts = int(now.timestamp())
+    idle_minutes, absolute_minutes = session_limits(user)
+    if auth_time is None:
+        auth_time = now_ts
+    abs_exp = auth_time + absolute_minutes * 60
+    exp = min(now_ts + idle_minutes * 60, abs_exp)
     payload = {
         "sub": str(user["id"]),
         "email": user["email"],
@@ -51,7 +81,10 @@ def create_token(user: dict) -> str:
         "name": user["name"],
         "is_admin": bool(user.get("is_admin")),
         "iat": now,
-        "exp": now + timedelta(days=JWT_EXP_DAYS),
+        "exp": exp,
+        "auth_time": auth_time,
+        "abs_exp": abs_exp,
+        "idle_minutes": idle_minutes,
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
 
@@ -122,15 +155,31 @@ def seed_admin() -> dict | None:
         conn.close()
 
 
-def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(_bearer)):
+def _decode_and_load(credentials):
     if credentials is None:
         raise HTTPException(status_code=401, detail="Missing token")
     try:
         payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALG])
     except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token expired")
+        raise HTTPException(status_code=401,
+                            detail="Session expired. Please log in again.")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
+    # Session claims are mandatory. Tokens issued before session expiry
+    # existed (7-day tokens with no auth_time/abs_exp) are dead on
+    # purpose: everyone logs in once more and gets a bounded session.
+    try:
+        auth_time = int(payload["auth_time"])
+        abs_exp = int(payload["abs_exp"])
+        idle_minutes = int(payload["idle_minutes"])
+        exp = int(payload["exp"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=401,
+                            detail="Session expired. Please log in again.")
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    if abs_exp <= now_ts or auth_time > now_ts + 60 or exp > abs_exp + 60:
+        raise HTTPException(status_code=401,
+                            detail="Session expired. Please log in again.")
     # A malformed subject (missing / non-numeric / beyond SQLite's int64)
     # is simply an invalid token — never a 500.
     try:
@@ -149,7 +198,25 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(_bearer
     user = row_to_dict(row)
     if not user.get("is_active"):
         raise HTTPException(status_code=401, detail="Account deactivated")
+    # The token's idle window must match the account's current role: an
+    # admin can never ride a long user session (or vice versa). A role
+    # change mid-session simply means logging in again.
+    expected_idle, expected_absolute = session_limits(user)
+    if idle_minutes != expected_idle or \
+            abs_exp - auth_time > expected_absolute * 60 + 60:
+        raise HTTPException(status_code=401,
+                            detail="Session expired. Please log in again.")
+    return user, payload
+
+
+def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(_bearer)):
+    user, _payload = _decode_and_load(credentials)
     return user
+
+
+def get_current_session(credentials: HTTPAuthorizationCredentials = Depends(_bearer)):
+    """(user, token payload) — for the session refresh endpoint."""
+    return _decode_and_load(credentials)
 
 
 def require_admin(user: dict = Depends(get_current_user)):

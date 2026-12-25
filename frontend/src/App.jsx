@@ -1,6 +1,7 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Link, Outlet } from 'react-router-dom';
 import { ThemeProvider } from './theme';
-import { getToken, isAdmin } from './api';
+import { getToken, isAdmin, startSessionGuard } from './api';
 import Shell from './components/Shell';
 import AdminShell from './components/AdminShell';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -50,6 +51,7 @@ function RequireAdmin(){
 function UserShell(){ return <Shell onNew={()=>window.dispatchEvent(new Event('hunar:newchat'))}/> }
 
 export default function App(){
+  useEffect(()=>{ startSessionGuard() },[]);
   return <ThemeProvider><ErrorBoundary><BrowserRouter><Routes>
     <Route path="/login" element={<GuestOnly><Login/></GuestOnly>}/>
     <Route path="/register" element={<GuestOnly><Register/></GuestOnly>}/>

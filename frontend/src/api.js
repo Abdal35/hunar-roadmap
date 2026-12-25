@@ -1,10 +1,119 @@
 // API client — base /api via Vite proxy to http://localhost:8000.
 // All calls send Authorization: Bearer <token>. 401 -> redirect to /login.
-export function getToken(){ return localStorage.getItem('hunar_token') }
-export function getUser(){ try{ return JSON.parse(localStorage.getItem('hunar_user')||'null') }catch{ return null } }
-export function saveAuth(token,user){ localStorage.setItem('hunar_token',token); if(user) localStorage.setItem('hunar_user',JSON.stringify(user)) }
-export function clearAuth(){ localStorage.removeItem('hunar_token'); localStorage.removeItem('hunar_user') }
+//
+// Session expiry (security): nobody stays logged in forever. The token
+// carries an idle deadline (exp) and an absolute cap from the original
+// login (abs_exp) — admin idle 15 min / max 2 h, user idle 2 h / max
+// 12 h (backend/app/auth.py). While the person is actively using the
+// site the idle deadline slides via POST /auth/refresh; once idle too
+// long (or past the cap) the session is cleared and login is asked
+// again. Expiry never deletes account/roadmap/data — those stay in the
+// database and return on the next login. Admin tokens live only in
+// sessionStorage, so closing the admin tab/browser logs the admin out;
+// user tokens use localStorage but still expire as above. Tokens from
+// before session expiry existed have no auth_time and are treated as
+// expired, so an old always-logged-in session ends immediately.
+function decodeToken(token){
+  try{
+    const part=token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+    return JSON.parse(atob(part+'='.repeat((4-part.length%4)%4)));
+  }catch{ return null }
+}
+function tokenValid(token){
+  if(!token) return false;
+  const p=decodeToken(token);
+  if(!p || !p.auth_time || !p.abs_exp || !p.exp) return false;
+  const now=Math.floor(Date.now()/1000);
+  return p.exp>now && p.abs_exp>now;
+}
+function storedAuth(){
+  // Admin session (sessionStorage) first, then user session.
+  for(const store of [sessionStorage,localStorage]){
+    const token=store.getItem('hunar_token');
+    if(token) return {store,token};
+  }
+  return null;
+}
+export function getToken(){
+  const found=storedAuth();
+  if(!found) return null;
+  if(!tokenValid(found.token)){ clearAuth(); return null }
+  return found.token;
+}
+export function getUser(){
+  const found=storedAuth();
+  if(!found || !tokenValid(found.token)){ if(found) clearAuth(); return null }
+  try{ return JSON.parse(found.store.getItem('hunar_user')||'null') }catch{ return null }
+}
+export function saveAuth(token,user){
+  const admin=!!(user && (user.is_admin===true || user.is_staff===true || user.role==='admin'));
+  const store=admin?sessionStorage:localStorage;
+  const other=admin?localStorage:sessionStorage;
+  other.removeItem('hunar_token'); other.removeItem('hunar_user');
+  store.setItem('hunar_token',token);
+  if(user) store.setItem('hunar_user',JSON.stringify(user));
+}
+export function clearAuth(){
+  for(const store of [sessionStorage,localStorage]){
+    store.removeItem('hunar_token'); store.removeItem('hunar_user');
+  }
+}
 export function isAdmin(){ const u=getUser(); return !!(u && (u.is_admin===true || u.is_staff===true || u.role==='admin')) }
+
+// ---- idle-session guard: activity slides the deadline, idleness ends it
+let lastActivity=Date.now();
+let lastRefresh=0;
+let refreshing=false;
+async function refreshSession(){
+  const found=storedAuth();
+  if(!found || refreshing) return;
+  refreshing=true;
+  try{
+    const res=await fetch('/api/auth/refresh',{method:'POST',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+found.token}});
+    if(res.status===401){ expireSession(); return }
+    if(res.ok){
+      const data=await res.json();
+      if(data && data.token) saveAuth(data.token,data.user||getUser());
+      lastRefresh=Date.now();
+    }
+  }catch{ /* network hiccup: the existing deadline still applies */ }
+  finally{ refreshing=false }
+}
+function expireSession(){
+  const wasAdmin=isAdmin();
+  clearAuth();
+  const path=location.pathname;
+  if(path.startsWith('/admin') && path!=='/admin/login') location.href='/admin/login';
+  else if(wasAdmin && path!=='/') location.href='/admin/login';
+  else if(path!=='/' && !path.startsWith('/login') && !path.startsWith('/register')
+          && !path.startsWith('/forgot-password')) location.href='/login';
+  // On the public Home chat page an expired user simply becomes a
+  // guest: the chat page stays, and sending a message asks for login.
+  else if(path==='/') location.reload();
+}
+let guardStarted=false;
+export function startSessionGuard(){
+  if(guardStarted) return;
+  guardStarted=true;
+  const mark=()=>{ lastActivity=Date.now() };
+  for(const ev of ['pointerdown','keydown','touchstart','scroll','click'])
+    window.addEventListener(ev,mark,{passive:true});
+  setInterval(()=>{
+    const found=storedAuth();
+    if(!found) return;
+    if(!tokenValid(found.token)){ expireSession(); return }
+    const p=decodeToken(found.token);
+    const nowSec=Math.floor(Date.now()/1000);
+    const idleSec=(p.idle_minutes||120)*60;
+    // Actively using the site and the idle deadline is near: slide it.
+    // No activity -> no refresh -> the deadline passes and the session
+    // expires on its own, even with the tab left open.
+    const activeRecently=Date.now()-lastActivity<60000;
+    if(activeRecently && p.exp-nowSec<Math.min(300,idleSec/3)
+       && Date.now()-lastRefresh>60000) refreshSession();
+  },15000);
+}
 
 async function req(path, opts={}){
   const headers={ ...(opts.headers||{}) };
@@ -16,7 +125,9 @@ async function req(path, opts={}){
   // session). A guest with no token must never be bounced to /login by an
   // accidental API call — the public Home page makes no such calls.
   let data=null; try{ data=await res.json() }catch{ data=null }
-  if(res.status===401){ const hadToken=!!t; clearAuth(); if(hadToken && !location.pathname.startsWith('/login') && !location.pathname.startsWith('/admin/login')) location.href='/login';
+  if(res.status===401){ const hadToken=!!t; const wasAdmin=isAdmin(); clearAuth();
+    if(hadToken && !location.pathname.startsWith('/login') && !location.pathname.startsWith('/admin/login'))
+      location.href=(location.pathname.startsWith('/admin')||wasAdmin)?'/admin/login':'/login';
     let msg=data&&(data.detail||data.error||data.message);
     if(Array.isArray(msg)) msg=msg.map(d=>d&&d.msg?d.msg:String(d)).join('; ');
     const e=new Error(msg||'Unauthorized'); e.status=401; e.data=data; throw e }

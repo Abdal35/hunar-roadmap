@@ -15,7 +15,8 @@ log = logging.getLogger("hunar.auth")
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 
-from ..auth import create_token, get_current_user, hash_password, user_public, verify_password
+from ..auth import (create_token, get_current_session, get_current_user,
+                    hash_password, session_limits, user_public, verify_password)
 from ..db import connect, log_activity, now_iso, row_to_dict
 from ..site_settings import get_site_setting, public_site_settings
 
@@ -44,6 +45,15 @@ class LoginIn(BaseModel):
     identifier: str | None = Field(default=None, max_length=254)
     email: str | None = Field(default=None, max_length=254)  # legacy alias
     password: str = Field(max_length=256)
+
+
+
+def _auth_response(user: dict, auth_time: int | None = None) -> dict:
+    idle_minutes, absolute_minutes = session_limits(user)
+    return {"token": create_token(user, auth_time=auth_time),
+            "user": user_public(user),
+            "session": {"idle_minutes": idle_minutes,
+                        "absolute_minutes": absolute_minutes}}
 
 
 @router.post("/register")
@@ -83,7 +93,7 @@ def register(body: RegisterIn):
         log_activity(conn, user_id, "user_registered", f"New user: {body.name}")
         conn.commit()
         user = row_to_dict(conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
-        return {"token": create_token(user), "user": user_public(user)}
+        return _auth_response(user)
     finally:
         conn.close()
 
@@ -185,7 +195,7 @@ def login(body: LoginIn, request: Request):
                 f"Wrong username or password. {tries_left} "
                 f"tr{'ies' if tries_left != 1 else 'y'} left."))
         _clear_failed_logins(conn, key, ip)
-        return {"token": create_token(user), "user": user_public(user)}
+        return _auth_response(user)
     finally:
         conn.close()
 
@@ -193,6 +203,17 @@ def login(body: LoginIn, request: Request):
 @router.get("/me")
 def me(user: dict = Depends(get_current_user)):
     return user_public(user)
+
+
+@router.post("/refresh")
+def refresh(session=Depends(get_current_session)):
+    """Slide the idle deadline while the person is actively using the
+    site. Only a still-valid token can refresh, and the absolute cap
+    from the original login never moves — once it passes (or the idle
+    window lapses), the next call is a 401 and login is required again.
+    Account/roadmap/data are untouched; only the session ends."""
+    user, payload = session
+    return _auth_response(user, auth_time=int(payload["auth_time"]))
 
 
 @router.delete("/me")
@@ -398,6 +419,6 @@ def google_login(body: GoogleIn):
         user = row_to_dict(row)
         if not user.get("is_active"):
             raise HTTPException(status_code=401, detail="Account deactivated")
-        return {"token": create_token(user), "user": user_public(user)}
+        return _auth_response(user)
     finally:
         conn.close()
