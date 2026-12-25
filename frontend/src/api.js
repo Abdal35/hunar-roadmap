@@ -56,18 +56,54 @@ const USER_LOCAL_KEYS=['hunar_active_thread','hunar-done-days','hunar_task_draft
 function clearUserLocalData(){
   for(const k of USER_LOCAL_KEYS){ try{ localStorage.removeItem(k) }catch{} }
 }
-export function saveAuth(token,user){
-  const prev=getUser();
-  if(user && prev && prev.id!==user.id) clearUserLocalData();
+// ---- single session per browser/device: one account at a time.
+// sessionStorage is per-tab, so without this two tabs could hold two
+// different accounts at once. A marker in localStorage (shared by all
+// tabs of this browser) names the one live session; a fresh login in
+// any tab replaces it, and every other tab sees the marker change
+// (storage event, plus the guard interval as a backstop) and logs
+// itself out. This is per browser only — it does not stop anyone
+// creating accounts, and other devices are unaffected.
+const SESSION_MARKER_KEY='hunar_active_session';
+function readMarker(){
+  try{ return JSON.parse(localStorage.getItem(SESSION_MARKER_KEY)||'null') }catch{ return null }
+}
+function ownSessionId(){ try{ return sessionStorage.getItem('hunar_session_id') }catch{ return null } }
+function claimSession(user){
+  const sid=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+'-'+Math.random());
+  try{
+    sessionStorage.setItem('hunar_session_id',sid);
+    localStorage.setItem(SESSION_MARKER_KEY,JSON.stringify({sid,uid:user?user.id:null,ts:Date.now()}));
+  }catch{}
+  return sid;
+}
+export function saveAuth(token,user,opts={}){
+  const fresh=!opts.refresh;
+  if(fresh){
+    // A fresh login always starts clean on this device: the previous
+    // person's chat thread/done-days/draft never show to the new
+    // account, even if they never logged out.
+    clearUserLocalData();
+    claimSession(user);
+  }
   localStorage.removeItem('hunar_token'); localStorage.removeItem('hunar_user');
   sessionStorage.setItem('hunar_token',token);
   if(user) sessionStorage.setItem('hunar_user',JSON.stringify(user));
 }
-export function clearAuth(){
+export function clearAuth(opts={}){
+  // Only remove the shared marker if it is ours — when another tab's
+  // login kicked us out, the marker belongs to that live session.
+  const marker=readMarker();
+  if(marker && marker.sid===ownSessionId()){
+    try{ localStorage.removeItem(SESSION_MARKER_KEY) }catch{}
+  }
   for(const store of [sessionStorage,localStorage]){
     store.removeItem('hunar_token'); store.removeItem('hunar_user');
   }
-  clearUserLocalData();
+  try{ sessionStorage.removeItem('hunar_session_id'); sessionStorage.removeItem('hunar_chat_scroll') }catch{}
+  // When another tab's login kicked us out, the shared local keys now
+  // belong to that new session — do not delete them from under it.
+  if(!opts.keepLocal) clearUserLocalData();
 }
 export function isAdmin(){ const u=getUser(); return !!(u && (u.is_admin===true || u.is_staff===true || u.role==='admin')) }
 
@@ -85,15 +121,15 @@ async function refreshSession(){
     if(res.status===401){ expireSession(); return }
     if(res.ok){
       const data=await res.json();
-      if(data && data.token) saveAuth(data.token,data.user||getUser());
+      if(data && data.token) saveAuth(data.token,data.user||getUser(),{refresh:true});
       lastRefresh=Date.now();
     }
   }catch{ /* network hiccup: the existing deadline still applies */ }
   finally{ refreshing=false }
 }
-function expireSession(){
+function expireSession(opts={}){
   const wasAdmin=isAdmin();
-  clearAuth();
+  clearAuth(opts);
   const path=location.pathname;
   if(path.startsWith('/admin') && path!=='/admin/login') location.href='/admin/login';
   else if(wasAdmin && path!=='/') location.href='/admin/login';
@@ -110,9 +146,23 @@ export function startSessionGuard(){
   const mark=()=>{ lastActivity=Date.now() };
   for(const ev of ['pointerdown','keydown','touchstart','scroll','click'])
     window.addEventListener(ev,mark,{passive:true});
+  // Another tab logged in (marker changed to a session that is not
+  // ours): this tab's account logs out immediately.
+  const kickedOut=()=>{
+    if(!storedAuth()) return false;
+    const marker=readMarker();
+    return !!(marker && marker.sid!==ownSessionId());
+  };
+  window.addEventListener('storage',(e)=>{
+    if(e.key===SESSION_MARKER_KEY && kickedOut()) expireSession({keepLocal:true});
+  });
+  // Sessions from before single-session existed have no marker: the
+  // first such tab claims it, any other old tab then logs out.
+  if(storedAuth() && !readMarker()) claimSession(getUser());
   setInterval(()=>{
     const found=storedAuth();
     if(!found) return;
+    if(kickedOut()){ expireSession({keepLocal:true}); return }
     if(!tokenValid(found.token)){ expireSession(); return }
     const p=decodeToken(found.token);
     const nowSec=Math.floor(Date.now()/1000);
