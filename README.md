@@ -77,25 +77,17 @@ and assignments.
 ### User flow
 
 ```mermaid
-flowchart TD
-    A["🌐 User opens website<br/>Chat page"] --> B{"Logged in?"}
-    B -- No --> C["Login / Register"]
-    C --> D{"Profile complete?"}
+flowchart LR
+    A["🌐 Chat page"] --> B{"Logged in?"}
+    B -- No --> C["Login / Register"] --> D{"Profile?"}
     B -- Yes --> D
-    D -- No --> E["Fill profile yourself<br/>OR agent questions in chat"]
-    E --> F["💬 Ask for a roadmap<br/>goal + timeframe + daily hours"]
+    D -- No --> E["Fill profile or<br/>agent questions"] --> F["💬 Ask roadmap<br/>goal · weeks · daily hours"]
     D -- Yes --> F
-    F --> G{"Exact same roadmap<br/>already saved?"}
-    G -- Yes --> H["⚡ Serve saved roadmap<br/>instantly"]
-    G -- No --> I["🤖 Model builds roadmap<br/>exact asked timeframe"]
-    I --> J["🔗 Tavily live search<br/>exact page + video per day"]
-    J --> K["💾 Save roadmap to DB<br/>for reuse"]
-    H --> L["🗓️ Roadmap page<br/>week by week, one topic per day"]
-    K --> L
-    L --> M["✅ Daily task + assignment<br/>progress + daily report"]
-    M --> N{"Task pending?"}
-    N -- Yes --> O["🔔 Reminder popup"]
-    N -- No --> P["Continue next day"]
+    F --> G{"Same roadmap<br/>saved?"}
+    G -- Yes --> H["⚡ Instant reuse"] --> L["🗓️ Roadmap page<br/>one topic / day"]
+    G -- No --> I["🤖 Model builds"] --> J["🔗 Tavily live links"] --> K["💾 Save to DB"] --> L
+    L --> M["✅ Daily task + report"] --> N{"Pending?"}
+    N -- Yes --> O["🔔 Reminder"]
 ```
 
 ---
@@ -103,31 +95,16 @@ flowchart TD
 ## 🏗️ Architecture
 
 ```mermaid
-flowchart TB
-    subgraph Client["📱💻 User / Admin browser"]
-        UI["React 19 + Vite frontend<br/>User side + Admin panel"]
-    end
-    subgraph Server["⚙️ Backend — FastAPI"]
-        API["REST API /api"]
-        AGENT["Chat agent<br/>questioning + answers"]
-        ENGINE["Roadmap engine<br/>exact-match reuse → model build<br/>→ live links → save"]
-        SEARCH["Live search<br/>Tavily search + extract"]
-        ROUTER["LLM router<br/>active provider, failover"]
-    end
-    DB[("🗄️ SQLite database<br/>users · profiles · roadmaps<br/>tasks · progress · settings")]
-    HUNAR["🎓 Hunar Model<br/>Qwen3-1.7B + LoRA adapter<br/>trained on dataset v6"]
-    CUSTOM["Admin-added custom models<br/>any OpenAI-compatible API"]
-    TAVILY["Tavily API"]
-    UI -->|"/api"| API
-    API --> AGENT
-    API --> ENGINE
-    ENGINE --> SEARCH
-    SEARCH --> TAVILY
-    AGENT --> ROUTER
+flowchart LR
+    UI["📱💻 React frontend<br/>User + Admin"] --> API["FastAPI /api"]
+    API --> AGENT["Chat agent"]
+    API --> ENGINE["Roadmap engine"]
+    ENGINE --> SEARCH["Tavily search"] --> TAVILY["Tavily API"]
+    AGENT --> ROUTER["LLM router<br/>failover"]
     ENGINE --> ROUTER
-    ROUTER --> HUNAR
-    ROUTER --> CUSTOM
-    API <--> DB
+    ROUTER --> HUNAR["🎓 Hunar Model<br/>Qwen3-1.7B + LoRA v6"]
+    ROUTER --> CUSTOM["Custom models<br/>OpenAI-compatible"]
+    API <--> DB[("🗄️ SQLite DB")]
     ENGINE <--> DB
 ```
 
