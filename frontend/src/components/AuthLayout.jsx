@@ -47,10 +47,10 @@ export function GoogleButton({ label, onClick }) {
 }
 
 export default function AuthLayout({ title, titleGrad, formTitle, formSub, children, switchText, switchLink, switchLabel }) {
-  return <div className="relative min-h-screen md:min-h-[100dvh] overflow-hidden">
+  return <div className="relative min-h-dvh md:min-h-[100dvh] overflow-hidden">
     <img src="/assets/hunar-login-fullbleed.webp" alt="" className="absolute inset-0 w-full h-full object-cover" />
     <div className="absolute inset-0" style={{ background: 'linear-gradient(100deg, rgba(26,16,60,.78) 0%, rgba(76,29,149,.5) 45%, rgba(30,27,75,.55) 100%)' }} />
-    <div className="relative z-10 min-h-screen md:min-h-[100dvh] flex flex-col md:flex-row items-center justify-center gap-3.5 md:gap-12 px-4 md:px-16 pt-3.5 pb-4 md:py-10">
+    <div className="relative z-10 min-h-dvh md:min-h-[100dvh] flex flex-col md:flex-row items-center justify-center gap-3.5 md:gap-12 px-4 md:px-16 pt-3.5 pb-4 md:py-10">
       <div className="text-white text-center md:text-left md:flex-1 md:max-w-[600px] md:self-start md:mt-[34px] pt-1.5 pr-2 pb-2 md:p-[18px_30px_22px_0]" style={{ background: 'radial-gradient(ellipse at left center, rgba(30,27,75,.5), rgba(30,27,75,0) 75%)' }}>
         <span className="inline-block text-center md:text-left">
           <h1 className="font-serif-display text-[clamp(28px,11vw,48px)] md:text-[88px] font-bold leading-[1.02] tracking-[-1px] mt-2 md:mt-4 whitespace-nowrap" style={{ textShadow: '0 2px 20px rgba(0,0,0,.35)', filter: 'drop-shadow(0 4px 18px rgba(0,0,0,.5))' }}>{title} <span style={{ background: GOLD_GRAD, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>{titleGrad}</span></h1>

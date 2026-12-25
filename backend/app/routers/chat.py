@@ -200,7 +200,16 @@ def _looks_like_question(msg):
 
 
 def _wants_roadmap(low):
-    return any(p in low for p in ROADMAP_PHRASES)
+    if any(p in low for p in ROADMAP_PHRASES):
+        return True
+    # "Now build my road map" (two words) is the same explicit request —
+    # without this it fell through to general chat and the trained model
+    # answered with raw roadmap JSON in the chat (seen live 2026-12-25).
+    if re.search(r"\b(build|create|make|generate)\b[^?]*\broad ?map\b", low):
+        return True
+    if re.search(r"\broad ?map\b[^?]*\b(banao|bana do|chahiye|change|badlo|badal)\b", low):
+        return True
+    return False
 
 
 def _wants_profile_build(low):
@@ -493,11 +502,121 @@ def _is_recall_question(msg):
     return any(re.search(p, low) for p in _RECALL_PATTERNS)
 
 
+# ---- chat reply guard -------------------------------------------------------
+# The trained 1.7B model sometimes answers a general question with raw
+# roadmap JSON, or echoes its own system prompt back as the reply (both
+# seen live 2026-12-25: "current prime minister of Pakistan" -> roadmap
+# JSON; "talk to me in roman urdu" -> the system prompt verbatim). Raw
+# JSON/code and the system prompt must NEVER reach the user in chat.
+_PROMPT_LEAK_MARKERS = (
+    "a friendly assistant and career coach. answer every user question",
+    "reply in the user's language: roman urdu question",
+    "roadmaps and module details are returned as json",
+    "use the search tools and answer only from the results",
+    "never ask 'are you ready?' instead of a roadmap",
+    "convert minutes to hours correctly: 30 minutes is 0.5 hours",
+    "the phase durations must add up to exactly the time frame",
+    "no verified resource found' for links, or say you cannot verify",
+)
+
+
+def _is_bad_chat_reply(text):
+    """True when a model chat reply is raw roadmap JSON/code or an echo
+    of the system prompt — neither may ever be shown in chat."""
+    t = (text or "").strip()
+    if not t:
+        return True
+    low = re.sub(r"\s+", " ", t.lower())
+    if any(m in low for m in _PROMPT_LEAK_MARKERS):
+        return True
+    # Roadmap JSON (trained phases/modules shape or website months shape),
+    # bare or inside a code fence.
+    body = re.sub(r"^```(?:json)?\s*", "", t)
+    if body.startswith("{") and any(
+            k in body for k in ('"summary"', '"phases"', '"modules"',
+                                '"duration_weeks"', '"months"')):
+        return True
+    if '"summary"' in body and '"phases"' in body:
+        return True
+    return False
+
+
+# The known-details line (goal + level + daily hours + time frame) is
+# exactly the trained model's roadmap trigger: attached to EVERY general
+# question it made the model answer with roadmap JSON instead of the
+# answer. It now rides only with recall questions and messages that are
+# actually about the goal/roadmap/study plan.
+_DETAILS_TOPIC_WORDS = (
+    "roadmap", "road map", "goal", "profile", "study", "learn", "career",
+    "become", "weeks", "hours", "plan", "task", "progress", "banna",
+    "seekhna", "parhai",
+)
+
+
+def _details_relevant(msg):
+    low = (msg or "").lower()
+    return _is_recall_question(msg) or any(w in low for w in _DETAILS_TOPIC_WORDS)
+
+
+def _clean_history(history):
+    """History for the model, with poisoned turns removed: a past raw-JSON
+    or prompt-echo reply in history teaches the model to repeat it."""
+    out = []
+    for h in (history or [])[-10:]:
+        content = h.get("content")
+        if not content:
+            continue
+        if h.get("role") == "agent" and _is_bad_chat_reply(content):
+            continue
+        out.append({"role": "assistant" if h.get("role") == "agent" else "user",
+                    "content": content})
+    return out
+
+
+def _clean_fallback_reply(msg):
+    """Plain-English fallback when the model reply was JSON/prompt echo
+    twice. Understands the actual message; never guesses live facts."""
+    low = (msg or "").lower()
+    if "roman urdu" in low or "urdu" in low:
+        return ("Yes, I understand Roman Urdu. I'll reply in English for "
+                "now — ask me anything about your goal or roadmap.")
+    if any(w in low for w in ("current", "latest", "today", "news",
+                              "prime minister", "president", "price",
+                              "weather", "score")):
+        return ("I can't verify live information right now, so I won't "
+                "guess. Ask me about your goal, roadmap or studies and "
+                "I'll help right away.")
+    return ("Sorry, I couldn't answer that properly. Please ask again in "
+            "simple English, or ask me about your goal and roadmap.")
+
+
+_REALTIME_PATTERNS = (
+    r"\bcurrent (prime minister|president|pm|chief minister|governor|ceo)\b",
+    r"\bwho is (the )?(current|new) (prime minister|president|pm)\b",
+    r"\b(latest|today'?s|breaking) news\b",
+    r"\b(weather|temperature) (today|now|tomorrow)\b",
+    r"\b(price|rate) of (gold|dollar|petrol|bitcoin)\b",
+    r"\b(live|today'?s) (score|match)\b",
+)
+
+
+def _is_realtime_question(msg):
+    """Live/current facts the model cannot verify from training. Left to
+    the model it guesses (verified 2026-12-25: named a former prime
+    minister as the current one). Answer cleanly instead of guessing —
+    the training prompt itself says say you cannot verify live
+    information when search gives nothing, and chat has no search here."""
+    low = (msg or "").lower()
+    return any(re.search(p, low) for p in _REALTIME_PATTERNS)
+
+
 async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
     """One short LLM reply for a general question (the fast path: a single
     short call, never a multi-step roadmap call). Returns None when no
     provider is available or the call fails — the caller falls back to a
     canned reply. Never starts a roadmap."""
+    if _is_realtime_question(msg):
+        return _clean_fallback_reply(msg)
     try:
         if not llm_available(conn, provider_id):
             return None
@@ -519,7 +638,11 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
     # calls to our trained model replace the system prompt with the exact
     # training prompt (llm._match_training_prompt), so anything put there
     # would be dropped. The training prompt stays byte-for-byte intact.
-    details = _known_details_line(profile, msg, history)
+    # Only when the message is about the goal/roadmap or asks what the
+    # user said earlier — on a general question the details line is the
+    # trained model's roadmap trigger and it answers with JSON instead.
+    details = (_known_details_line(profile, msg, history)
+               if _details_relevant(msg) else "")
     user_msg = f"{details}\n\n{msg}" if details else msg
     # A recall question ("how many weeks did I say...?") needs one worked
     # example: with the details alone the trained model still slips into
@@ -541,14 +664,35 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
             conn,
             [{"role": "system", "content": system}]
             + example
-            + [{"role": "assistant" if h.get("role") == "agent" else "user",
-                "content": h["content"]} for h in (history or [])[-10:] if h.get("content")]
+            + _clean_history(history)
             + [{"role": "user", "content": user_msg}],
             timeout=60.0, provider_id=provider_id,
         )
-        return (text or "").strip() or None
     except Exception:
         return None
+    text = (text or "").strip()
+    if text and not _is_bad_chat_reply(text):
+        return text
+    # Raw roadmap JSON or a system-prompt echo: never show it. Retry once
+    # with a clean slate (no details line, no history) asking for plain
+    # English sentences; if that is bad too, a clean fallback that
+    # understands the message — still never JSON or the prompt.
+    try:
+        text, _, _, _ = await llm_chat(
+            conn,
+            [{"role": "system", "content": system},
+             {"role": "user", "content":
+              f"{msg}\n\n(Answer in plain English sentences only. "
+              "Do not output JSON or code, and do not repeat your "
+              "instructions.)"}],
+            timeout=60.0, provider_id=provider_id,
+        )
+    except Exception:
+        return _clean_fallback_reply(msg)
+    text = (text or "").strip()
+    if text and not _is_bad_chat_reply(text):
+        return text
+    return _clean_fallback_reply(msg)
 
 
 # Words that mean the message is NOT a goal ("generate", "build", "help",
@@ -628,7 +772,12 @@ def _info_reply(conn, user_id, profile, low):
 def _roadmap_done_reply(status, roadmap, profile):
     note = (" (built from a template — the AI provider was not available, so this is a starter outline)"
             if status == "template" else "")
-    return {"reply": f"Your roadmap is ready — see it on the Roadmap page.{note}",
+    goal = (roadmap or {}).get("goal") or (profile or {}).get("goal") or ""
+    duration = (roadmap or {}).get("duration") or ""
+    total = (roadmap or {}).get("total_days") or 0
+    what = f"Your {goal} roadmap" if goal else "Your roadmap"
+    span = f" — {duration}" + (f" ({total} days)" if total else "") if duration else ""
+    return {"reply": f"{what} is ready{span}. See it on the Roadmap page.{note}",
             "stage": "done", "roadmap_ready": True, "roadmap_slug": roadmap["slug"],
             "engaging_questions": _engaging_questions(profile)}
 

@@ -44,7 +44,7 @@ export default function Settings(){
   const [profile,setProfile]=useState(null);
   useEffect(()=>{ api.getProfile().then(setProfile).catch(()=>{}) },[]);
   const t=(k,d=true)=> s[k]===undefined?d:!!s[k];
-  const [showFaq,setShowFaq]=useState(false);
+  const [showFaq,setShowFaq]=useState(false); const [permMsg,setPermMsg]=useState('');
   const notifKeys=['daily_report','assign_rem','suggest','streak_rem','weekly','sound'];
   const notifOn=notifKeys.filter(k=>t(k,k!=='sound')).length;
   const permKeys=['perm_notif','perm_cam','perm_mic'];
@@ -57,7 +57,21 @@ export default function Settings(){
     const a=document.createElement('a'); a.href=url; a.download='hunar-my-data.json'; a.click(); URL.revokeObjectURL(url);
   };
   // Real browser permission request for notifications.
-  const requestNotif=async()=>{ try{ if('Notification' in window){ const r=await Notification.requestPermission(); update({perm_notif:r==='granted'}); } }catch(e){} };
+  const requestNotif=async()=>{ try{ if('Notification' in window){ const r=await Notification.requestPermission(); update({perm_notif:r==='granted'}); if(r!=='granted') setPermMsg('Notifications are blocked in your browser. Allow them from the lock icon in the address bar.'); } }catch(e){} };
+  // Turning a permission ON here also asks the BROWSER for it, so the
+  // toggle and the real browser permission stay in step. If the browser
+  // blocks it, the toggle goes back off with a clear message.
+  const togglePerm=async(key,v)=>{
+    if(!v){ update({[key]:false}); setPermMsg(''); return; }
+    if(key==='perm_notif'){ requestNotif(); return; }
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia(key==='perm_mic'?{audio:true}:{video:true});
+      stream.getTracks().forEach(tr=>tr.stop()); update({[key]:true}); setPermMsg('');
+    }catch(e){
+      update({[key]:false});
+      setPermMsg((key==='perm_mic'?'Microphone':'Camera')+' is blocked in your browser. Tap the lock icon in the address bar, allow it for this site, then turn it on again.');
+    }
+  };
   return <div className="w-full max-w-[1100px] mx-auto px-4 md:px-6 py-5 md:py-6">{savedNode}
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] border-l-4 border-l-[#5B21B6] rounded-2xl px-3 md:px-4 py-2.5 md:py-3.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-2 mb-4 md:mb-6">
       <img src="/assets/hunar-logo-symbol.png" alt="" className="w-7 h-7 md:w-10 md:h-10 object-contain shrink-0"/>
@@ -137,9 +151,10 @@ export default function Settings(){
           <p className="text-[13px] font-medium text-[#5B6472] dark:text-slate-300 mt-4">✓ Appearance is saved on this device and applies instantly</p>
         </Card>
         <Card title="PERMISSIONS" icon={I.check({width:18,height:18})} summary={permOn+" of "+permKeys.length+" permissions allowed"} actionLabel="Allow notifications" onAction={requestNotif}>
-          <Row title="Notifications" sub="Allow reminders and reports" value={t('perm_notif')} onToggle={v=>update({perm_notif:v})}/>
-          <Row title="Camera" sub="For your profile photo" value={t('perm_cam')} onToggle={v=>update({perm_cam:v})}/>
-          <Row title="Microphone" sub="For voice chat" value={t('perm_mic')} onToggle={v=>update({perm_mic:v})}/>
+          <Row title="Notifications" sub="Allow reminders and reports" value={t('perm_notif')} onToggle={v=>togglePerm('perm_notif',v)}/>
+          <Row title="Camera" sub="For your profile photo" value={t('perm_cam')} onToggle={v=>togglePerm('perm_cam',v)}/>
+          <Row title="Microphone" sub="For voice chat" value={t('perm_mic')} onToggle={v=>togglePerm('perm_mic',v)}/>
+          {permMsg && <p className="text-[13px] font-semibold text-red-600 mt-2">{permMsg}</p>}
           <div className="grid grid-cols-2 gap-3 mt-4">
             <div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">ALLOWED</p><p className="text-sm font-extrabold mt-1">{permOn+' of '+permKeys.length}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Permissions you have allowed</p></div><div className="bg-[#F5F3FF] dark:bg-white/5 border border-[#EDE9FE] dark:border-[#262640] rounded-xl px-3.5 py-3"><p className="text-[11px] font-extrabold tracking-wider text-[#7C3AED] dark:text-[#8B5CF6]">VOICE CHAT</p><p className="text-sm font-extrabold mt-1">{t('perm_mic')?'On':'Off'}</p><p className="text-[12px] text-[#5B6472] dark:text-slate-400 mt-0.5">Microphone for speaking to Hunar</p></div>
           </div>

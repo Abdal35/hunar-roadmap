@@ -33,6 +33,8 @@ input:focus,textarea:focus,select:focus{border-color:#7C3AED!important;box-shado
   :root{--hunar-z:clamp(0.6,calc(100vw / 1280px),1.67)}
   html{zoom:var(--hunar-z)}
   .h-screen{height:calc(100vh / var(--hunar-z))}
+  .md\:h-screen{height:calc(100vh / var(--hunar-z))}
+  .md\:min-h-screen{min-height:calc(100vh / var(--hunar-z))}
   .min-h-screen{min-height:calc(100vh / var(--hunar-z))}
   .md\:min-h-\[100dvh\]{min-height:calc(100dvh / var(--hunar-z))}
   .max-h-\[90vh\]{max-height:calc(90vh / var(--hunar-z))}

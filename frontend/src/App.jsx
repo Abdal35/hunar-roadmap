@@ -23,7 +23,7 @@ import AdminSettings from './pages/admin/AdminSettings';
 
 function RequireAuth(){ return getToken() ? <ErrorBoundary><Outlet/></ErrorBoundary> : <Navigate to="/login" replace/> }
 function AdminAccessRequired(){
-  return <div className="min-h-screen bg-[#EDE9FE] dark:bg-[#0A0A14] flex items-center justify-center p-6">
+  return <div className="min-h-dvh md:min-h-screen bg-[#EDE9FE] dark:bg-[#0A0A14] flex items-center justify-center p-6">
     <div className="bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl p-8 max-w-md w-full text-center shadow-sm">
       <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto mb-4"/>
       <h1 className="text-xl font-extrabold">Admin access required</h1>

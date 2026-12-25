@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import I from './icons';
 import { clearAuth, getUser } from '../api';
 const NAV=[
@@ -11,7 +11,8 @@ const NAV=[
   {to:'/admin/settings',label:'Settings',icon:I.settings},
 ];
 export default function AdminShell(){
-  const user=getUser(); const nav=useNavigate();
+  const user=getUser(); const nav=useNavigate(); const loc=useLocation(); const mainRef=useRef(null);
+  useEffect(()=>{ if(mainRef.current) mainRef.current.scrollTop=0; },[loc.pathname]);
   const [menu,setMenu]=useState(false); const menuRef=useRef(null); const mobileRef=useRef(null);
   const logout=()=>{ setMenu(false); clearAuth(); nav('/admin/login'); };
   const name=user?.name||user?.username||'Admin';
@@ -25,7 +26,7 @@ export default function AdminShell(){
     <NavLink to="/" onClick={()=>setMenu(false)} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-bold text-[#5B6472] dark:text-slate-200 hover:bg-[#F5F3FF] dark:hover:bg-white/5">{I.home({width:17,height:17})} Back to user app</NavLink>
     <button onClick={logout} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-bold bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/40 text-red-600 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/30 transition">{I.logout({width:17,height:17})} Log out</button>
   </div>;
-  return <div className="flex h-screen overflow-hidden bg-[#EDE9FE] dark:bg-[#0A0A14] text-[#1E1B4B] dark:text-slate-100">
+  return <div className="flex h-dvh md:h-screen overflow-hidden bg-[#EDE9FE] dark:bg-[#0A0A14] text-[#1E1B4B] dark:text-slate-100">
     <aside className="hidden md:flex w-[212px] shrink-0 flex-col py-4 px-3 bg-[#E0D9F7] dark:bg-[#0E0E1A] border-r border-[#DDD6FE] dark:border-[#262640]">
       <div className="flex items-center gap-2.5 px-2 pb-4">
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar admin" className="w-[38px] h-[38px] object-contain"/>
@@ -56,8 +57,8 @@ export default function AdminShell(){
           {menu && popup('top-[calc(100%+8px)] right-0 w-52')}
         </span>
       </header>
-      <main className="flex-1 min-h-0 overflow-y-auto pb-[86px] md:pb-0"><Outlet/></main>
-      <nav className="md:hidden fixed bottom-0 inset-x-0 h-[72px] bg-[#E0D9F7] dark:bg-[#0E0E1A] border-t border-[#DDD6FE] dark:border-[#262640] flex items-stretch justify-around z-20 px-1">
+      <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto"><Outlet/></main>
+      <nav className="md:hidden shrink-0 h-[72px] bg-[#E0D9F7] dark:bg-[#0E0E1A] border-t border-[#DDD6FE] dark:border-[#262640] flex items-stretch justify-around z-20 px-1">
         {NAV.map(n=><NavLink key={n.to} to={n.to} end={n.end} className={({isActive})=>"flex-1 flex flex-col items-center justify-center gap-0.5 rounded-xl my-1.5 text-[10px] font-bold "+(isActive?'bg-white dark:bg-[#151522] text-[#7C3AED] dark:text-[#8B5CF6] shadow-sm':'text-[#5B6472] dark:text-slate-400')}>{n.icon({width:21,height:21})}<span>{n.label}</span></NavLink>)}
       </nav>
     </div>

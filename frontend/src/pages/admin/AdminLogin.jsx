@@ -13,10 +13,10 @@ export default function AdminLogin(){
       saveAuth(d.token,u); let dest='/admin'; try{ const c=await api.authConfig(); if(c.site?.admin_default_page) dest=c.site.admin_default_page }catch{} nav(dest);
     }catch(e2){ setErr(e2.network?'Backend is not running yet — check your connection and try again.':(e2.message||'Login failed')) }
     finally{ setBusy(false) } };
-  return <div className="relative min-h-screen overflow-hidden">
+  return <div className="relative min-h-dvh md:min-h-screen overflow-hidden">
     <img src="/assets/hunar-login-fullbleed.webp" alt="" className="absolute inset-0 w-full h-full object-cover"/>
     <div className="absolute inset-0" style={{background:'linear-gradient(100deg, rgba(26,16,60,.85) 0%, rgba(76,29,149,.6) 45%, rgba(30,27,75,.65) 100%)'}}/>
-    <div className="relative z-10 min-h-screen flex flex-col md:flex-row items-center justify-center gap-6 md:gap-12 px-4 md:px-16 py-6">
+    <div className="relative z-10 min-h-dvh md:min-h-screen flex flex-col md:flex-row items-center justify-center gap-6 md:gap-12 px-4 md:px-16 py-6">
       <div className="text-white text-center md:text-left md:flex-1 md:max-w-[600px]">
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto md:mx-0"/>
         <span className="inline-block mt-3 text-xs font-extrabold tracking-widest bg-[#7C3AED] px-3 py-1 rounded-full">ADMIN PANEL</span>

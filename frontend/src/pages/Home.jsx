@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api, { getToken, getUser } from '../api';
 import I from '../components/icons';
@@ -15,6 +15,7 @@ const WEEK=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 // The thread the user was last chatting in, so returning to Home restores
 // THAT thread — not just the most recent one.
 const ACTIVE_THREAD_KEY='hunar_active_thread';
+const CHAT_SCROLL_KEY='hunar_chat_scroll';
 // "26 Nov 2026 · Thu" — readable date and weekday for each chat.
 const formatThreadDate=(iso)=>{ try{ const d=new Date(iso); if(isNaN(d)) return ''; return d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+' · '+d.toLocaleDateString('en-GB',{weekday:'short'}); }catch(e){ return '' } };
 
@@ -32,7 +33,7 @@ export default function Home(){
   const [showAuthPrompt,setShowAuthPrompt]=useState(false);
   const [profile,setProfile]=useState(null); const [progress,setProgress]=useState(null);
   const [roadmap,setRoadmap]=useState(null); const [todayTask,setTodayTask]=useState(null);
-  const [error,setError]=useState(''); const bottomRef=useRef(null); const nav=useNavigate(); const inputRef=useRef(null);
+  const [error,setError]=useState(''); const bottomRef=useRef(null); const restoredScrollRef=useRef(false); const nav=useNavigate(); const inputRef=useRef(null);
   // Message actions: a small 3-dots (⋯) button under each message;
   // clicking it opens a Copy / Reply menu (like ChatGPT / Muse).
   const [copiedIdx,setCopiedIdx]=useState(null); const [menuMsg,setMenuMsg]=useState(null); const [replyTo,setReplyTo]=useState(null);
@@ -59,11 +60,11 @@ export default function Home(){
   const [deletingId,setDeletingId]=useState(null);
   const [renamingId,setRenamingId]=useState(null); const [renameValue,setRenameValue]=useState('');
 
-  const openThread=async(id)=>{
+  const openThread=async(id,restoreScroll=false)=>{
     try{
       const t=await api.getChatThread(id);
       const list=(t.messages||[]).map(m=>{ const q=/^Replying to "([\s\S]*?)":\n\n([\s\S]*)$/.exec(m.content||''); return q?{role:m.role,text:q[2],quote:q[1],meta:m.meta||{}}:{role:m.role,text:m.content,meta:m.meta||{}}; });
-      setMsgs(list); setThreadId(t.id); setEngaging([]); setError(''); setShowProfileCard(false);
+      restoredScrollRef.current=false; if(!restoreScroll){ try{ sessionStorage.removeItem(CHAT_SCROLL_KEY); }catch(e){} } setMsgs(list); setThreadId(t.id); setEngaging([]); setError(''); setShowProfileCard(false);
       try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(t.id)); }catch(e){}
       const rm=[...list].reverse().find(m=>m.role==='agent'&&m.meta&&m.meta.roadmap_ready);
       setRoadmapReady(rm?(rm.meta.roadmap_slug||'web-developer'):null);
@@ -81,10 +82,33 @@ export default function Home(){
       let active=null; try{ active=parseInt(localStorage.getItem(ACTIVE_THREAD_KEY)||'',10)||null; }catch(e){}
       // The chat the user last chose stays open — including a brand-new
       // empty chat. Never jump back to an old chat on return.
-      if(active && all.some(t=>t.id===active)){ await openThread(active); return; }
-      if(list.length>0) await openThread(list[0].id); }).catch(()=>{}) },[]);
+      if(active && all.some(t=>t.id===active)){ await openThread(active,true); return; }
+      if(list.length>0) await openThread(list[0].id,true); }).catch(()=>{}) },[]);
   useEffect(()=>{ if(generating){ const t=setInterval(()=>setRot(r=>(r+1)%ROTATING.length),2600); return ()=>clearInterval(t) } },[generating]);
-  useEffect(()=>{ bottomRef.current?.scrollIntoView({behavior:'smooth'}) },[msgs,generating]);
+  // Chat scroll: returning to Home (or opening a thread) jumps INSTANTLY
+  // to where the user left the chat — saved scroll position, else the
+  // latest message — never a slow smooth-scroll from the top. Smooth
+  // scrolling is only for new messages while already on the page.
+  useLayoutEffect(()=>{
+    if(!msgs.length) return;
+    const main=bottomRef.current?.closest('main');
+    if(!restoredScrollRef.current){
+      restoredScrollRef.current=true;
+      let saved=null; try{ saved=sessionStorage.getItem(CHAT_SCROLL_KEY); }catch(e){}
+      if(main) main.scrollTop = saved!==null ? parseInt(saved,10)||0 : main.scrollHeight;
+      else bottomRef.current?.scrollIntoView();
+      return;
+    }
+    bottomRef.current?.scrollIntoView({behavior:'smooth'});
+  },[msgs,generating]);
+  // Remember the chat scroll position so leaving and coming back lands
+  // exactly where the user stopped reading.
+  useEffect(()=>{
+    const main=document.querySelector('main'); if(!main) return;
+    const save=()=>{ if(!restoredScrollRef.current) return; try{ sessionStorage.setItem(CHAT_SCROLL_KEY,String(main.scrollTop)); }catch(e){} };
+    main.addEventListener('scroll',save,{passive:true});
+    return ()=>{ main.removeEventListener('scroll',save); };
+  },[]);
   const chatting = msgs.length>0;
   const goalLine = profile?.goal ? `${profile.goal} · ${profile.level||'Beginner'} · ${profile.duration||'2 months'}` : 'No goal set yet';
   const profileComplete = !!(profile && profile.goal && profile.level && profile.time_per_day && profile.duration);
@@ -133,7 +157,7 @@ export default function Home(){
   // never deleted or cleared — it stays in "Your chats". A guest is asked
   // to log in instead (no thread can be created without an account).
   const startNew=async()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setHistoryOpen(false); setReplyTo(null); setMenuMsg(null); setMsgs([]); setRoadmapReady(null); setEngaging([]); setError(''); setThreadId(null); setShowProfileCard(false);
-    try{ localStorage.removeItem(ACTIVE_THREAD_KEY); }catch(e){}
+    try{ localStorage.removeItem(ACTIVE_THREAD_KEY); sessionStorage.removeItem(CHAT_SCROLL_KEY); }catch(e){}
     try{ const t=await api.createChatThread(); setThreadId(t.id); try{ localStorage.setItem(ACTIVE_THREAD_KEY,String(t.id)); }catch(e){} }catch(e){ /* send() creates one on demand */ } };
   // Copy a message (real clipboard, with fallback for older browsers).
   const copyMsg=async(i,text)=>{ try{ await navigator.clipboard.writeText(text); }
@@ -151,17 +175,24 @@ export default function Home(){
   };
   // Voice input: browser speech-to-text (Urdu/English). Real transcription
   // into the input box; honest message when the browser cannot do it.
-  const toggleMic=()=>{ if(settings.perm_mic===false){ setError('Microphone is off in Settings \u2192 Permissions. Turn it on to use voice input.'); return; }
+  const toggleMic=async()=>{ if(settings.perm_mic===false){ setError('Microphone is off in Settings \u2192 Permissions. Turn it on to use voice input.'); return; }
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){ setError('Voice input is not supported in this browser. Please type your message.'); return; }
     if(listeningRef.current){ const r=recogRef.current; setMic(false); try{ r?.stop(); }catch(e){ try{ r?.abort(); }catch(err){} } return; }
+    // Ask the BROWSER for microphone permission first (the Settings
+    // toggle alone cannot grant it). This shows the browser prompt;
+    // speech recognition then starts with permission already given.
+    if(navigator.mediaDevices?.getUserMedia){
+      try{ const stream=await navigator.mediaDevices.getUserMedia({audio:true}); stream.getTracks().forEach(tr=>tr.stop()); }
+      catch(e){ setError('Microphone permission is blocked in your browser. Tap the lock icon in the address bar, allow Microphone for this site, then try again.'); return; }
+    }
     const r=new SR(); recogRef.current=r;
     // Language follows the user: Urdu (script or Roman Urdu words) in the
     // box / saved preference -> ur-PK, otherwise English -> en-US.
     const saved=(()=>{try{return localStorage.getItem('hunar_voice_lang')}catch(e){return null}})();
     const romanUrdu=/\b(mujhe|mujy|mera|meri|hai|hain|karo|ker|bana|bna|chahiye|roadmap bana|seekhna|sikhna|kaise|kaisy|kya|aur|nahi|theek)\b/i;
     r.lang=/[\u0600-\u06FF]/.test(input)||romanUrdu.test(input)?'ur-PK':(saved||((navigator.language||'').startsWith('ur')?'ur-PK':'en-US'));
-    r.interimResults=true; r.continuous=true;
+    r.interimResults=true; r.continuous=!/Android/i.test(navigator.userAgent);
     const toRoman=(t)=>{ if(!/[\u0600-\u06FF]/.test(t)) return t;
       const words={'مجھے':'mujhe','میرا':'mera','میری':'meri','ہے':'hai','ہیں':'hain','کرو':'karo','بناؤ':'banao','بنا':'bana','چاہیے':'chahiye','روڈ':'road','میپ':'map','سیکھنا':'seekhna','کیسے':'kaise','کیا':'kya','اور':'aur','نہیں':'nahi','ٹھیک':'theek','میں':'mein','کو':'ko','کا':'ka','کی':'ki','کے':'ke','سے':'se','پر':'par','بھی':'bhi','اب':'ab','یہ':'yeh','وہ':'woh','ایک':'ek','دو':'do','تین':'teen','مہینے':'mahine','مہینہ':'mahina','ہفتے':'hafte','دن':'din','سال':'saal','ویب':'web','ڈویلپر':'developer','ڈیٹا':'data','تجزیہ':'tajziya','انگریزی':'English','اردو':'Urdu','مجھ':'mujh','ہونا':'hona','بنا':'bana','بنانا':'banana','کرنا':'karna','کر':'kar','دیں':'dein','دو':'do','بتاؤ':'batao','بتائیں':'batayein'};
       const chars={'ا':'a','آ':'aa','ب':'b','پ':'p','ت':'t','ٹ':'t','ث':'s','ج':'j','چ':'ch','ح':'h','خ':'kh','د':'d','ڈ':'d','ذ':'z','ر':'r','ڑ':'r','ز':'z','ژ':'zh','س':'s','ش':'sh','ص':'s','ض':'z','ط':'t','ظ':'z','ع':'','غ':'gh','ف':'f','ق':'q','ک':'k','گ':'g','ل':'l','م':'m','ن':'n','ں':'n','و':'o','ہ':'h','ھ':'h','ء':'','ی':'i','ے':'e','ؤ':'o','ئ':'i','َ':'a','ِ':'i','ُ':'u','ّ':'','ْ':''};
@@ -172,7 +203,13 @@ export default function Home(){
       try{ localStorage.setItem('hunar_voice_lang', /[\u0600-\u06FF]/.test(t)||romanUrdu.test(out)?'ur-PK':'en-US'); }catch(err){}
     };
     r.onend=()=>{ if(recogRef.current===r) recogRef.current=null; setMic(false); };
-    r.onerror=(e)=>{ const was=listeningRef.current; setMic(false); if(was && e?.error!=='aborted') setError('Voice input stopped — please check microphone permission and try again.'); };
+    r.onerror=(e)=>{ const was=listeningRef.current; setMic(false); if(!was||e?.error==='aborted') return;
+      if(e?.error==='not-allowed'||e?.error==='service-not-allowed') setError('Microphone permission is blocked in your browser. Tap the lock icon in the address bar, allow Microphone for this site, then try again.');
+      else if(e?.error==='no-speech') setError('I could not hear anything. Tap the mic and speak close to your phone.');
+      else if(e?.error==='audio-capture') setError('No microphone was found on this device.');
+      else if(e?.error==='network') setError('Voice input needs internet for speech recognition. Check your connection and try again.');
+      else if(e?.error==='language-not-supported'&&r.lang!=='en-US'){ r.lang='en-US'; setMic(true); try{ r.start(); }catch(err){ setMic(false); } }
+      else setError('Voice input stopped — please try again.'); };
     setError(''); setMic(true); try{ r.start(); }catch(e){ setMic(false); }
   };
 
