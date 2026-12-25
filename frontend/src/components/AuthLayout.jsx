@@ -60,16 +60,18 @@ export default function AuthLayout({ title, titleGrad, formTitle, formSub, child
   return <div className="relative min-h-dvh md:min-h-[100dvh] overflow-hidden">
     <img src="/assets/hunar-login-fullbleed.webp" alt="" className="absolute inset-0 w-full h-full object-cover" />
     <div className="absolute inset-0" style={{ background: 'linear-gradient(100deg, rgba(26,16,60,.78) 0%, rgba(76,29,149,.5) 45%, rgba(30,27,75,.55) 100%)' }} />
-    {/* md:gap-12 keeps a clear gap between the big wording (left, its own
-        place) and the form box — the wording never touches or goes under
-        the box. Compact (signup) only trims desktop vertical padding. */}
-    <div className={`relative z-10 min-h-dvh md:min-h-[100dvh] flex flex-col md:flex-row items-center justify-center gap-3.5 md:gap-12 px-4 md:px-16 pt-3.5 pb-4 ${compact ? 'md:py-6' : 'md:py-10'}`}>
+    {/* Desktop: wording sits on its own side (left) and the box on the
+        right with a wide clear gap between them — the wording never
+        touches or goes under the box. Compact (signup) only trims
+        desktop vertical padding. */}
+    <div className={`relative z-10 min-h-dvh md:min-h-[100dvh] w-full md:max-w-[1380px] md:mx-auto flex flex-col md:flex-row items-center justify-center md:justify-between gap-3.5 md:gap-16 px-4 md:px-14 pt-3.5 pb-4 ${compact ? 'md:py-6' : 'md:py-10'}`}>
       <div className="text-white text-center md:text-left md:flex-1 md:max-w-[600px] md:self-start md:mt-[34px] pt-1.5 pr-2 pb-2 md:p-[18px_30px_22px_0]" style={{ background: 'radial-gradient(ellipse at left center, rgba(30,27,75,.5), rgba(30,27,75,0) 75%)' }}>
         <span className="inline-block text-center md:text-left">
-          {/* Long wording (Forgot Password) steps down on desktop so it
-              keeps a clear gap from the box and never touches/goes under
-              it; short wording (Welcome Back, Join Hunar) stays 88px. */}
-          <h1 className={`font-serif-display text-[clamp(28px,11vw,48px)] ${`${title} ${titleGrad}`.length > 13 ? 'md:text-[76px]' : 'md:text-[88px]'} font-bold leading-[1.02] tracking-[-1px] mt-2 md:mt-4 whitespace-nowrap`} style={{ textShadow: '0 2px 20px rgba(0,0,0,.35)', filter: 'drop-shadow(0 4px 18px rgba(0,0,0,.5))' }}>{title} <span style={{ background: GOLD_GRAD, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>{titleGrad}</span></h1>
+          {/* Wording stays on its own side: long wording (Forgot
+              Password) steps down more than short wording (Welcome
+              Back, Join Hunar) so a clear gap always remains between
+              the wording and the box — never touching, never behind. */}
+          <h1 className={`font-serif-display text-[clamp(28px,11vw,48px)] ${`${title} ${titleGrad}`.length > 13 ? 'md:text-[66px]' : 'md:text-[78px]'} font-bold leading-[1.02] tracking-[-1px] mt-2 md:mt-4 whitespace-nowrap`} style={{ textShadow: '0 2px 20px rgba(0,0,0,.35)', filter: 'drop-shadow(0 4px 18px rgba(0,0,0,.5))' }}>{title} <span style={{ background: GOLD_GRAD, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }}>{titleGrad}</span></h1>
           <div className="h-1 rounded-full mt-3 md:mt-[22px] w-full" style={{ background: 'linear-gradient(90deg,#FBBF24,#8B5CF6)' }} />
           <p className="text-[15px] md:text-xl font-bold tracking-[2px] md:tracking-[2.5px] mt-2.5 md:mt-[18px]" style={{ textShadow: '0 1px 12px rgba(0,0,0,.6)' }}>Learn. Grow. Succeed.</p>
         </span>

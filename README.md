@@ -77,17 +77,24 @@ and assignments.
 ### User flow
 
 ```mermaid
-flowchart LR
-    A["🌐 Chat page"] --> B{"Logged in?"}
-    B -- No --> C["Login / Register"] --> D{"Profile?"}
-    B -- Yes --> D
-    D -- No --> E["Fill profile or<br/>agent questions"] --> F["💬 Ask roadmap<br/>goal · weeks · daily hours"]
-    D -- Yes --> F
-    F --> G{"Same roadmap<br/>saved?"}
-    G -- Yes --> H["⚡ Instant reuse"] --> L["🗓️ Roadmap page<br/>one topic / day"]
-    G -- No --> I["🤖 Model builds"] --> J["🔗 Tavily live links"] --> K["💾 Save to DB"] --> L
-    L --> M["✅ Daily task + report"] --> N{"Pending?"}
-    N -- Yes --> O["🔔 Reminder"]
+flowchart TB
+    subgraph START["🚀 Getting started"]
+        direction LR
+        A["🌐 Chat page<br/>opens first"] --> B{"Logged in?"}
+        B -- No --> C["🔐 Login / Register"] --> D{"Profile<br/>complete?"}
+        B -- Yes --> D
+        D -- No --> E["📝 Fill profile or<br/>agent questions"] --> F["💬 Ask for roadmap<br/>goal · weeks · daily hours"]
+        D -- Yes --> F
+    end
+    subgraph BUILD["🗓️ Roadmap building &amp; daily learning"]
+        direction LR
+        G{"Same roadmap<br/>already saved?"}
+        G -- Yes --> H["⚡ Instant reuse<br/>from database"] --> L["🗓️ Roadmap page<br/>one topic / day"]
+        G -- No --> I["🤖 Model builds<br/>personal roadmap"] --> J["🔗 Tavily live links<br/>exact page + video"] --> K["💾 Saved to DB<br/>for reuse"] --> L
+        L --> M["✅ Daily task<br/>+ progress report"] --> N{"Task<br/>pending?"}
+        N -- Yes --> O["🔔 Gentle<br/>reminder"]
+    end
+    F --> G
 ```
 
 ---
@@ -257,6 +264,31 @@ own model server.
 
 AI provider keys and the Tavily live-search key are entered in
 **Admin → Providers / Settings**, never in code and never committed.
+
+---
+
+## 🔮 Future functionality — what can be added next
+
+The project is built so new features slot in without redesigning what
+already works. Planned directions for future versions:
+
+| Area | Future functionality | Benefit |
+|---|---|---|
+| 🤖 Model | Larger **Hunar Pro (Qwen3-4B)** model, trained the same way | Deeper understanding and richer roadmap detail |
+| 🤖 Model | **Roman Urdu replies** (understands Roman Urdu today, answers in English) | Full conversation in the user's own language |
+| 🤖 Model | Bigger, continuously improved training dataset from real usage | Fewer mistakes, better answers for new fields |
+| 🎙️ Voice | Voice-to-voice conversation with the agent | Hands-free questioning and roadmap updates |
+| 📚 Learning | Adaptive roadmap — quiz scores reshape upcoming days automatically | Plan adjusts to actual progress, not just the calendar |
+| 📚 Learning | Spaced-repetition revision days and skill assessments | Better retention, proof of learning |
+| 🏆 Motivation | Certificates on roadmap completion, streaks and achievements | Visible reward for finishing |
+| 👥 Community | Study groups, shared roadmaps and friendly leaderboards | Learning together instead of alone |
+| 📱 Mobile | Installable PWA / native mobile app with push notifications | Daily task reminders even when the site is closed |
+| 🔔 Notifications | Email / WhatsApp reminders for pending tasks | No missed day goes unnoticed |
+| 💼 Careers | Live job-market data — in-demand skills shape new roadmaps | Roadmaps matched to real hiring demand |
+| 🔗 Integrations | Calendar sync for daily study time, portfolio / GitHub linking | Study plan fits the user's real schedule |
+| 🌍 Languages | More interface and answer languages | Reach beyond English and Roman Urdu |
+| 📊 Admin | Deeper analytics — completion rates, popular goals, drop-off points | Data-driven improvement of the whole system |
+| 💳 Plans | Premium plans with advanced models and priority generation | Sustainable hosting beyond free tiers |
 
 ---
 

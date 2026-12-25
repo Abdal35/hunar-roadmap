@@ -16,11 +16,11 @@ export default function AdminLogin(){
   return <div className="relative min-h-dvh md:min-h-screen overflow-hidden">
     <img src="/assets/hunar-login-fullbleed.webp" alt="" className="absolute inset-0 w-full h-full object-cover"/>
     <div className="absolute inset-0" style={{background:'linear-gradient(100deg, rgba(26,16,60,.85) 0%, rgba(76,29,149,.6) 45%, rgba(30,27,75,.65) 100%)'}}/>
-    <div className="relative z-10 min-h-dvh md:min-h-screen flex flex-col md:flex-row items-center justify-center gap-6 md:gap-12 px-4 md:px-16 py-6">
+    <div className="relative z-10 min-h-dvh md:min-h-screen w-full md:max-w-[1380px] md:mx-auto flex flex-col md:flex-row items-center justify-center md:justify-between gap-6 md:gap-16 px-4 md:px-14 py-6">
       <div className="text-white text-center md:text-left md:flex-1 md:max-w-[600px]">
         <img src="/assets/hunar-logo-symbol.png" alt="Hunar" className="w-14 h-14 object-contain mx-auto md:mx-0"/>
         <span className="inline-block mt-3 text-xs font-extrabold tracking-widest bg-[#7C3AED] px-3 py-1 rounded-full">ADMIN PANEL</span>
-        <h1 className="font-serif-display text-[44px] md:text-[72px] font-bold leading-[1.02] mt-2" style={{textShadow:'0 2px 20px rgba(0,0,0,.35)'}}>Admin Login</h1>
+        <h1 className="font-serif-display text-[44px] md:text-[64px] font-bold leading-[1.02] mt-2 whitespace-nowrap" style={{textShadow:'0 2px 20px rgba(0,0,0,.35)'}}>Admin Login</h1>
         <div className="h-1 rounded-full mt-4 mx-auto md:mx-0 max-w-[420px]" style={{background:'linear-gradient(90deg,#FBBF24,#8B5CF6)'}}/>
         <p className="text-[15px] md:text-xl font-bold tracking-[2px] mt-3" style={{textShadow:'0 1px 12px rgba(0,0,0,.6)'}}>Learn. Grow. Succeed.</p>
         <p className="text-sm text-white/80 mt-3 max-w-md mx-auto md:mx-0">Separate from the user login. Only admin accounts can enter the panel.</p>
