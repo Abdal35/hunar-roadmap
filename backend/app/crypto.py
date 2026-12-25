@@ -1,13 +1,19 @@
 """Fernet encryption for provider API keys stored in the DB.
 
 The encryption key comes from the FERNET_KEY environment variable only.
-It is never written to the repo. If FERNET_KEY is missing or invalid, an
-ephemeral key is generated at process start (and a warning is logged):
-keys encrypted under it cannot be decrypted after a restart, so the
-Codespace/backend must set the same FERNET_KEY in its environment.
-Generate one with:
+It is never written to the repo. A proper Fernet key is used as-is; any
+other non-empty value (e.g. a long random string typed by hand) is
+deterministically derived into a Fernet key with SHA-256, so the same
+FERNET_KEY always decrypts keys saved before a restart. Only when
+FERNET_KEY is missing entirely is an ephemeral key generated at process
+start (and a warning is logged): keys encrypted under it cannot be
+decrypted after a restart, so the Codespace/backend must set the same
+FERNET_KEY in its environment.
+Generate a proper one with:
     python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 """
+import base64
+import hashlib
 import logging
 import os
 
@@ -29,7 +35,15 @@ def _load_fernet() -> Fernet:
             _FERNET = Fernet(raw.encode())
             return _FERNET
         except Exception:
-            log.warning("FERNET_KEY is set but invalid; using an ephemeral key")
+            # Hand-typed random string: derive a stable Fernet key from it
+            # instead of falling back to an ephemeral key that would lose
+            # saved provider keys on every restart.
+            derived = base64.urlsafe_b64encode(
+                hashlib.sha256(raw.encode()).digest()
+            )
+            _FERNET = Fernet(derived)
+            log.info("FERNET_KEY derived from configured value")
+            return _FERNET
     _FERNET = Fernet(Fernet.generate_key())
     _EPHEMERAL = True
     log.warning(
