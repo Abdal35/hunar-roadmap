@@ -25,8 +25,14 @@ from .providers import get_setting
 from .site_settings import get_site_setting
 
 TAVILY_URL = "https://api.tavily.com/search"
+TAVILY_EXTRACT_URL = "https://api.tavily.com/extract"
 _MAX_CONCURRENT = 8
 _TIMEOUT = 12.0
+
+# Chat answers reuse a recent identical search for an hour so repeat
+# questions never spend Tavily quota twice (free tier ~1000/month).
+_CHAT_CACHE = {}
+_CHAT_CACHE_TTL = 3600.0
 
 
 def tavily_key(conn) -> str:
@@ -107,6 +113,79 @@ async def _search_one(client, key, topic, goal=""):
     }, timeout=_TIMEOUT)
     resp.raise_for_status()
     return _pick(resp.json().get("results"))
+
+
+async def tavily_chat_search(conn, query: str):
+    """Live web data for a CHAT answer (not just roadmap links).
+
+    Returns {"answer": str, "results": [{title, url, content}, ...]}
+    with only data Tavily actually returned, or None when no key is
+    configured / search fails / nothing came back — the caller then
+    falls back to the model's own answer (and never guesses live
+    facts). When the top snippets are too thin to answer from, the
+    top pages are pulled through Tavily Extract for real page text.
+    """
+    import time
+
+    key = tavily_key(conn)
+    q = re.sub(r"\s+", " ", (query or "").strip())
+    if not key or not q:
+        return None
+    cache_key = _norm_topic(q)
+    hit = _CHAT_CACHE.get(cache_key)
+    if hit and time.time() - hit[0] < _CHAT_CACHE_TTL:
+        return hit[1]
+    news = bool(re.search(r"\b(news|latest|today|breaking|current)\b", q, re.I))
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(TAVILY_URL, json={
+                "api_key": key,
+                "query": q,
+                "search_depth": "basic",
+                "max_results": 5,
+                "include_answer": True,
+                "topic": "news" if news else "general",
+            }, timeout=_TIMEOUT)
+            resp.raise_for_status()
+            payload = resp.json()
+            results = []
+            for r in payload.get("results") or []:
+                url = (r.get("url") or "").strip()
+                if not url.startswith("http"):
+                    continue
+                results.append({
+                    "title": (r.get("title") or "").strip(),
+                    "url": url,
+                    "content": re.sub(r"\s+", " ",
+                                      (r.get("content") or "").strip())[:600],
+                })
+            if not results and not (payload.get("answer") or "").strip():
+                return None
+            # Thin snippets -> extract real page text from the top pages
+            # so the model answers from data, not from a headline.
+            thin = [r for r in results[:2] if len(r["content"]) < 200]
+            if thin:
+                try:
+                    ex = await client.post(TAVILY_EXTRACT_URL, json={
+                        "api_key": key,
+                        "urls": [r["url"] for r in thin],
+                    }, timeout=_TIMEOUT)
+                    ex.raise_for_status()
+                    by_url = {r["url"]: r for r in results}
+                    for item in ex.json().get("results") or []:
+                        target = by_url.get((item.get("url") or "").strip())
+                        raw = re.sub(r"\s+", " ",
+                                     (item.get("raw_content") or "").strip())
+                        if target is not None and len(raw) > len(target["content"]):
+                            target["content"] = raw[:1200]
+                except Exception:
+                    pass  # snippets alone still answer most questions
+    except Exception:
+        return None
+    out = {"answer": (payload.get("answer") or "").strip(),
+           "results": results}
+    _CHAT_CACHE[cache_key] = (time.time(), out)
+    return out
 
 
 async def enrich_roadmap_links(conn, data: dict, goal: str = "") -> dict:

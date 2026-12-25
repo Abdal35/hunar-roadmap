@@ -35,6 +35,7 @@ from ..db import (add_message, connect, create_thread, delete_thread,
 from ..duration import extract_duration
 from ..llm import llm_available, llm_chat
 from ..providers import list_chat_models
+from ..search import tavily_chat_search
 from ..services import build_today, compute_progress, generate_roadmap_for_user
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -279,6 +280,7 @@ _TOPIC_STRIP = (
     "learn", "about", "the", "a", "an", "to", "for", "fast", "quickly", "easily",
     "best way", "best", "is", "are", "do", "i", "me", "my", "it", "in", "on",
     "become", "becoming", "get", "start", "started", "how", "you", "your",
+    "roadmap", "from", "does", "did", "used", "use", "uses",
 )
 
 
@@ -286,6 +288,10 @@ def _extract_topic(msg):
     """Pull the topic out of a general question, e.g. 'What is Python?'
     -> 'Python'. Returns '' when nothing useful is left."""
     t = (msg or "").strip().lower().rstrip("?!. ")
+    # "In my roadmap, what is CSS?" is a question about CSS, not about
+    # the roadmap — drop the roadmap framing before pulling the topic.
+    t = re.sub(r"^(in|from|on)\s+(my|the|this)\s+road ?map\s*[,:\-]?\s*", "", t)
+    t = re.sub(r"\b(in|from)\s+(my|the|this)\s+road ?map\b", "", t).strip()
     for prefix in ("what is", "what are", "what's", "whats", "how do i",
                    "how to", "how can i", "how do you", "tell me about",
                    "tell me", "explain", "what does", "why is",
@@ -553,9 +559,28 @@ _DETAILS_TOPIC_WORDS = (
 )
 
 
+_TOPIC_QUESTION_RE = re.compile(
+    r"\b(what is|what are|what does|how does|how do|how can|explain|"
+    r"tell me about|difference between|why is|why do|kya hai|"
+    r"kaise kaam)\b", re.I)
+
+
+def _is_topic_question(msg):
+    """A question ABOUT a topic ('In my roadmap, what is CSS?',
+    'Explain JavaScript functions') — it wants the topic explained,
+    never roadmap info and never the known-details roadmap trigger."""
+    if _is_recall_question(msg):
+        return False
+    return bool(_TOPIC_QUESTION_RE.search(msg or ""))
+
+
 def _details_relevant(msg):
+    if _is_recall_question(msg):
+        return True
+    if _is_topic_question(msg):
+        return False
     low = (msg or "").lower()
-    return _is_recall_question(msg) or any(w in low for w in _DETAILS_TOPIC_WORDS)
+    return any(w in low for w in _DETAILS_TOPIC_WORDS)
 
 
 def _clean_history(history):
@@ -603,11 +628,62 @@ _REALTIME_PATTERNS = (
 def _is_realtime_question(msg):
     """Live/current facts the model cannot verify from training. Left to
     the model it guesses (verified 2026-12-25: named a former prime
-    minister as the current one). Answer cleanly instead of guessing —
-    the training prompt itself says say you cannot verify live
-    information when search gives nothing, and chat has no search here."""
+    minister as the current one). These are answered from Tavily live
+    search when a key is configured; without live data the reply is a
+    clean 'cannot verify' instead of a guess."""
     low = (msg or "").lower()
     return any(re.search(p, low) for p in _REALTIME_PATTERNS)
+
+
+def _needs_live_search(msg):
+    """Chat questions that should be answered from live web data
+    (Tavily search/extract), not only from the model's training:
+    real-time facts, external/daily-life questions, and roadmap-topic
+    explanations. Personal/recall/small-talk/maths messages never
+    spend search quota."""
+    low = (msg or "").strip().lower()
+    if not low or _is_small_talk(low) or _is_greeting(low):
+        return False
+    if _is_recall_question(msg):
+        return False
+    if re.search(r"\d\s*[-+*/x×]\s*\d", low):  # maths: model, no search
+        return False
+    if any(p in low for p in ("my goal", "my profile", "my progress",
+                              "my tasks", "mera goal", "meri profile")):
+        return False
+    if _is_realtime_question(msg) or _is_topic_question(msg):
+        return True
+    # External factual / daily-life question ("who/when/where...",
+    # "how can I improve my sleep?") — answer from live data when a
+    # Tavily key is configured, clean model fallback when it is not.
+    return _looks_like_question(msg)
+
+
+def _search_query(msg, profile):
+    """Clean Tavily query: drop the roadmap framing, keep goal context
+    for topic questions so 'CSS' searches web-development CSS."""
+    q = re.sub(r"(?i)^(in|from|on)\s+(my|the|this)\s+road ?map\s*[,:\-]?\s*",
+               "", (msg or "").strip())
+    q = re.sub(r"(?i)\b(in|from)\s+(my|the|this)\s+road ?map\b", "", q)
+    q = re.sub(r"\s+", " ", q).strip(" ?")
+    goal = (profile or {}).get("goal")
+    if goal and _is_topic_question(msg) and goal.lower() not in q.lower():
+        q = f"{q} ({goal})"
+    return q
+
+
+def _live_data_block(search):
+    """Format Tavily results as the ONLY source for the answer."""
+    lines = ["[Live web search results — answer the question ONLY from "
+             "these results, in plain clear English, exactly what was "
+             "asked. Do not add facts that are not here. If the results "
+             "do not answer it, say you cannot verify it right now.]"]
+    if search.get("answer"):
+        lines.append(f"Search summary: {search['answer']}")
+    for r in search.get("results") or []:
+        lines.append(f"- {r.get('title') or 'Source'}: {r.get('content') or ''} "
+                     f"({r.get('url') or ''})")
+    return "\n".join(lines)
 
 
 async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
@@ -615,12 +691,29 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
     short call, never a multi-step roadmap call). Returns None when no
     provider is available or the call fails — the caller falls back to a
     canned reply. Never starts a roadmap."""
-    if _is_realtime_question(msg):
+    # Live data first (Tavily search/extract) for real-time, external
+    # and roadmap-topic questions — the model then answers FROM that
+    # data in the right format instead of inventing. No key / no
+    # results -> clean fallback: the model's own answer for general
+    # questions, and never a guess for real-time facts.
+    search = None
+    if _needs_live_search(msg):
+        try:
+            search = await tavily_chat_search(
+                conn, _search_query(msg, profile))
+        except Exception:
+            search = None
+    if _is_realtime_question(msg) and not search:
         return _clean_fallback_reply(msg)
     try:
-        if not llm_available(conn, provider_id):
-            return None
+        available = llm_available(conn, provider_id)
     except Exception:
+        available = False
+    if not available:
+        # No model, but live data came back: Tavily's own summary is a
+        # real answer; without it the caller uses the canned reply.
+        if search and search.get("answer"):
+            return search["answer"]
         return None
     goal = (profile or {}).get("goal")
     system = (
@@ -644,6 +737,8 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
     details = (_known_details_line(profile, msg, history)
                if _details_relevant(msg) else "")
     user_msg = f"{details}\n\n{msg}" if details else msg
+    if search:
+        user_msg = f"{_live_data_block(search)}\n\nQuestion: {msg}"
     # A recall question ("how many weeks did I say...?") needs one worked
     # example: with the details alone the trained model still slips into
     # roadmap-questioning mode (verified on the model 2026-12-25); with
@@ -669,7 +764,7 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
             timeout=60.0, provider_id=provider_id,
         )
     except Exception:
-        return None
+        return search["answer"] if search and search.get("answer") else None
     text = (text or "").strip()
     if text and not _is_bad_chat_reply(text):
         return text
@@ -682,7 +777,9 @@ async def _chat_reply(conn, profile, msg, provider_id=None, history=None):
             conn,
             [{"role": "system", "content": system},
              {"role": "user", "content":
-              f"{msg}\n\n(Answer in plain English sentences only. "
+              (f"{_live_data_block(search)}\n\nQuestion: {msg}\n\n"
+               if search else f"{msg}\n\n")
+              + "(Answer in plain English sentences only. "
               "Do not output JSON or code, and do not repeat your "
               "instructions.)"}],
             timeout=60.0, provider_id=provider_id,
@@ -745,12 +842,27 @@ def _info_reply(conn, user_id, profile, low):
         done_n = sum(1 for x in t["tasks"] if x["done"])
         return (f"Today is day {t['day']}: {t['day_title']}. You have {done_n} of {len(t['tasks'])} "
                 f"tasks done. Your assignment: {t['assignment']['title']}")
-    if "roadmap" in low:
-        # A definition/duration/how-to question about roadmaps is a GENERAL
-        # question ("What is a roadmap?", "How long will my roadmap take?"),
-        # not a request to view the user's roadmap — let it fall through to
-        # the general answer so it gets its own reply.
-        if low.strip().startswith(("what is", "what's", "how long", "how to", "how do")):
+    if "roadmap" in low or "road map" in low:
+        # ONLY a genuine roadmap-info request is answered here ("show my
+        # roadmap", "which day am I on?", "kitne din hue?"). A topic
+        # question that merely mentions the roadmap ("In my roadmap,
+        # what is CSS and what does it do?") must reach the model and
+        # get the TOPIC explained — it used to get roadmap info back
+        # instead of the answer (seen live 2026-12-25).
+        genuine = (
+            r"^(show|see|view|open|mera|my)?\s*(my\s+)?road ?map[?.! ]*$",
+            r"\b(show|see|view|open|dikhao|dikhado|batao)\b[^?]*\broad ?map\b",
+            r"\b(current roadmap|roadmap status|roadmap details|"
+            r"roadmap info)\b",
+            r"\b(which day|what day am i|kitne din|how many days|"
+            r"days (left|done|completed)|din hue)\b",
+            r"\bwhat is my roadmap\b",
+            r"\bhow (long|many weeks) is my roadmap\b",
+            r"\bmera roadmap (dikhao|batao|kya hai)\b",
+            r"\btell me about my roadmap\b",
+            r"\broad ?map (kaisa|kaise) chal\b",
+        )
+        if not any(re.search(p, low.strip()) for p in genuine):
             return None
         cur = get_user_roadmap_slug(conn, user_id)
         if cur and cur.get("roadmap_slug"):

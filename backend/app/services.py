@@ -107,6 +107,46 @@ def profile_matches_roadmap(profile: dict, roadmap_row) -> bool:
     return True
 
 
+def _daily_minutes(value):
+    """'2 hours' / '30 minutes' / '1.5 hrs' -> minutes (float), or None.
+    A range ('1-2 hours') is not an exact requirement -> None."""
+    t = str(value or "").strip().lower()
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)", t)
+    if not m:
+        return None
+    n = float(m.group(1))
+    return n if m.group(2).startswith("min") else n * 60
+
+
+def find_exact_roadmap(conn, goal, level, duration, time_per_day):
+    """A saved library roadmap whose requirement is EXACTLY this one:
+    same goal, same level, same weeks, same daily study time. Only
+    then may it be served instantly instead of running the model —
+    any difference means the model builds/customises a new one, so a
+    user never gets a roadmap made for someone else's requirement.
+    Saved roadmaps without a recorded daily time never exact-match."""
+    want_daily = _daily_minutes(time_per_day)
+    want_weeks = _weeks_of(duration)
+    if not goal or want_daily is None or not want_weeks:
+        return None
+    rows = conn.execute(
+        "SELECT * FROM roadmaps WHERE is_library = 1").fetchall()
+    for r in rows:
+        if normalize_goal(r["goal"] or "") != normalize_goal(goal):
+            continue
+        if _norm_level(r["level"]) != _norm_level(level):
+            continue
+        if _weeks_of(r["duration"]) != want_weeks:
+            continue
+        if (r["total_days"] or 0) != want_weeks * 7:
+            continue
+        data = jloads(r["data"], {}) or {}
+        if _daily_minutes(data.get("time_per_day")) != want_daily:
+            continue
+        return r
+    return None
+
+
 def _months_from_weeks(weeks):
     months = []
     for wi, w in enumerate(weeks):
@@ -167,7 +207,14 @@ def customize_roadmap_for_profile(base_data: dict, profile: dict) -> dict:
     data["duration"] = duration
     data["total_days"] = target_weeks * 7
     data["template"] = False
-    data["slug"] = slugify(f"{data.get('slug', base_title)} {level} {duration}")
+    if profile.get("time_per_day"):
+        # Recorded so an exact-requirement request later (same goal,
+        # level, weeks AND daily time) can reuse this copy instantly,
+        # and a different daily time never overwrites it.
+        data["time_per_day"] = profile["time_per_day"]
+    daily_bit = f" {profile['time_per_day']}" if profile.get("time_per_day") else ""
+    data["slug"] = slugify(
+        f"{data.get('slug', base_title)} {level} {duration}{daily_bit}")
     notes = []
     if profile.get("time_per_day"):
         notes.append(f"{profile['time_per_day']} a day")
@@ -221,7 +268,8 @@ def attach_roadmap(conn, user_id: int, slug: str):
 async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str = None, provider_id: str = None):
     """Returns (status, roadmap_dict). status is 'ready' or 'template'.
 
-    Flow: (1) when a model/provider is actually available, the MODEL
+    Flow: (0) an EXACT saved match (goal + level + weeks + daily time)
+    is served instantly; (1) when a model/provider is actually available, the MODEL
     builds the roadmap from the user's own goal + profile (level,
     duration, pace, known skills) — the prebuilt library never shadows
     a working model; (2) only when no provider is available (or the
@@ -252,6 +300,23 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
     if not goal:
         goal = "Web Developer"
 
+    # Step (0) — EXACT requirement already saved? Same goal + level +
+    # weeks + daily study time in the DB -> serve it instantly, no
+    # model run. ANY difference skips this and the model builds /
+    # customises a new roadmap for this requirement (and saves it),
+    # so a mismatched saved roadmap is never handed out.
+    exact = find_exact_roadmap(conn, goal, level, duration,
+                               profile.get("time_per_day"))
+    if exact is not None:
+        data = get_roadmap(conn, exact["slug"])
+        await enrich_roadmap_links(conn, data, goal)
+        save_roadmap_row(conn, data, 1, exact["created_by"] or f"user:{user_id}")
+        attach_roadmap(conn, user_id, data["slug"])
+        log_activity(conn, user_id, "roadmap_generated",
+                     f"Exact saved roadmap reused: {data['title']}")
+        conn.commit()
+        return "ready", get_roadmap(conn, data["slug"])
+
     # Step (1) — the MODEL builds it. When a provider is available
     # (Groq/Gemini/Claude key, or the Hunar Model server), the roadmap
     # is generated from THIS user's goal and profile. The prebuilt
@@ -279,8 +344,14 @@ async def generate_roadmap_for_user(conn, user_id: int, goal: str, duration: str
                            "time_per_day": profile.get("time_per_day"),
                            "skills": profile.get("skills")})
             # Unique slug: never overwrite the seeded library roadmap
-            # for this goal — the AI version joins the library beside it.
-            data["slug"] = slugify(f"{goal} {level} {duration} ai")
+            # for this goal — the AI version joins the library beside
+            # it. Daily time is part of the requirement, so a different
+            # daily time gets its own saved copy instead of overwriting.
+            if profile.get("time_per_day"):
+                data["time_per_day"] = profile["time_per_day"]
+            daily_bit = (f" {profile['time_per_day']}"
+                         if profile.get("time_per_day") else "")
+            data["slug"] = slugify(f"{goal} {level} {duration}{daily_bit} ai")
             await enrich_roadmap_links(conn, data, goal)
             save_roadmap_row(conn, data, 1, f"user:{user_id}")
             attach_roadmap(conn, user_id, data["slug"])

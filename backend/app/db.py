@@ -352,6 +352,9 @@ def roadmap_row_to_dict(row):
         "total_days": d.get("total_days"),
         "description": d.get("description"),
         "template": bool(data.get("template", False)),
+        # Daily study time is part of the saved requirement (exact
+        # reuse matches on it) — never drop it on a re-save.
+        "time_per_day": data.get("time_per_day"),
         "months": data.get("months", []),
         "is_library": bool(d.get("is_library")),
         "times_used": d.get("times_used", 0),
