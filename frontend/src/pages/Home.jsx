@@ -56,7 +56,30 @@ export default function Home(){
   const pickModel=(id)=>{ setProviderId(id); setModelOpen(false); try{ localStorage.setItem('hunar_provider_id',id); }catch(e){} };
   const [listening,setListening]=useState(false); const recogRef=useRef(null); const listeningRef=useRef(false);
   const setMic=(v)=>{ listeningRef.current=v; setListening(v); };
-  useEffect(()=>()=>{ try{ recogRef.current?.abort(); }catch(e){} },[]);
+  // Voice session state (like the Muse app): listening continues until
+  // the USER taps stop — silence never ends it. The browser recogniser
+  // stops on its own after a pause, so it is auto-restarted while the
+  // user still wants to listen, and every new segment APPENDS to the
+  // text already in the box. Stopping and tapping the mic again (before
+  // sending) continues the same prompt where it was left; sending is
+  // what starts a fresh prompt.
+  const voiceWantRef=useRef(false);       // user intent: keep listening
+  const voiceBaseRef=useRef('');          // box text before this mic session
+  const voiceCommittedRef=useRef('');     // final text from earlier recogniser runs in this session
+  const voiceInstanceFinalRef=useRef(''); // final text from the current recogniser run
+  const voiceSkipRef=useRef(0);           // results to ignore after a manual edit while listening
+  const voiceResultCountRef=useRef(0);
+  const voiceRestartTimerRef=useRef(null);
+  const voiceFailRef=useRef(0);
+  const voiceSessionRef=useRef(0);       // increments per mic session; late results from an old session are ignored
+  const voiceDiscardRef=useRef(false); // true after send: late transcript must not refill the box
+  const stopVoice=(discard=false)=>{ voiceWantRef.current=false; if(discard) voiceDiscardRef.current=true;
+    if(voiceRestartTimerRef.current){ clearTimeout(voiceRestartTimerRef.current); voiceRestartTimerRef.current=null; }
+    const r=recogRef.current; recogRef.current=null; setMic(false);
+    try{ r?.stop(); }catch(e){ try{ r?.abort(); }catch(err){} } };
+  useEffect(()=>()=>{ voiceWantRef.current=false;
+    if(voiceRestartTimerRef.current) clearTimeout(voiceRestartTimerRef.current);
+    try{ recogRef.current?.abort(); }catch(e){} },[]);
   const [deletingId,setDeletingId]=useState(null);
   const [renamingId,setRenamingId]=useState(null); const [renameValue,setRenameValue]=useState('');
 
@@ -127,6 +150,7 @@ export default function Home(){
     // so the user can send it right after logging in.
     if(!getToken()){ setShowAuthPrompt(true); return; }
     const msg=(text||input).trim(); if(!msg||generating) return;
+    stopVoice(true); // sending ends the voice prompt — the next one starts fresh
     const quote=!text&&replyTo?replyTo.text:null;
     setInput(''); setReplyTo(null); setMenuMsg(null); setError(''); setRoadmapReady(null); setShowProfileCard(false);
     const wasComplete=profileComplete;
@@ -175,10 +199,16 @@ export default function Home(){
   };
   // Voice input: browser speech-to-text (Urdu/English). Real transcription
   // into the input box; honest message when the browser cannot do it.
+  // Behaviour (like the Muse app): tap mic -> listens until the USER taps
+  // stop. Pausing to think never ends it: when the browser recogniser
+  // stops on silence it is restarted automatically and the new words
+  // append to the same prompt. Stop, then tap mic again before sending,
+  // and dictation continues where it was left. Only sending starts a
+  // fresh prompt.
   const toggleMic=async()=>{ if(settings.perm_mic===false){ setError('Microphone is off in Settings \u2192 Permissions. Turn it on to use voice input.'); return; }
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){ setError('Voice input is not supported in this browser. Please type your message.'); return; }
-    if(listeningRef.current){ const r=recogRef.current; setMic(false); try{ r?.stop(); }catch(e){ try{ r?.abort(); }catch(err){} } return; }
+    if(voiceWantRef.current){ stopVoice(); return; } // manual stop: no error, text stays
     // Ask the BROWSER for microphone permission first (the Settings
     // toggle alone cannot grant it). This shows the browser prompt;
     // speech recognition then starts with permission already given.
@@ -186,33 +216,71 @@ export default function Home(){
       try{ const stream=await navigator.mediaDevices.getUserMedia({audio:true}); stream.getTracks().forEach(tr=>tr.stop()); }
       catch(e){ setError('Microphone permission is blocked in your browser. Tap the lock icon in the address bar, allow Microphone for this site, then try again.'); return; }
     }
-    const r=new SR(); recogRef.current=r;
+    // Whatever is already in the box is the start of this prompt — new
+    // dictation appends to it instead of replacing it.
+    const session=++voiceSessionRef.current;
+    voiceBaseRef.current=input.trim();
+    voiceCommittedRef.current=''; voiceInstanceFinalRef.current='';
+    voiceSkipRef.current=0; voiceResultCountRef.current=0; voiceFailRef.current=0; voiceDiscardRef.current=false;
     // Language follows the user: Urdu (script or Roman Urdu words) in the
     // box / saved preference -> ur-PK, otherwise English -> en-US.
     const saved=(()=>{try{return localStorage.getItem('hunar_voice_lang')}catch(e){return null}})();
     const romanUrdu=/\b(mujhe|mujy|mera|meri|hai|hain|karo|ker|bana|bna|chahiye|roadmap bana|seekhna|sikhna|kaise|kaisy|kya|aur|nahi|theek)\b/i;
-    r.lang=/[\u0600-\u06FF]/.test(input)||romanUrdu.test(input)?'ur-PK':(saved||((navigator.language||'').startsWith('ur')?'ur-PK':'en-US'));
-    r.interimResults=true; r.continuous=!/Android/i.test(navigator.userAgent);
+    let lang=/[\u0600-\u06FF]/.test(input)||romanUrdu.test(input)?'ur-PK':(saved||((navigator.language||'').startsWith('ur')?'ur-PK':'en-US'));
     const toRoman=(t)=>{ if(!/[\u0600-\u06FF]/.test(t)) return t;
       const words={'مجھے':'mujhe','میرا':'mera','میری':'meri','ہے':'hai','ہیں':'hain','کرو':'karo','بناؤ':'banao','بنا':'bana','چاہیے':'chahiye','روڈ':'road','میپ':'map','سیکھنا':'seekhna','کیسے':'kaise','کیا':'kya','اور':'aur','نہیں':'nahi','ٹھیک':'theek','میں':'mein','کو':'ko','کا':'ka','کی':'ki','کے':'ke','سے':'se','پر':'par','بھی':'bhi','اب':'ab','یہ':'yeh','وہ':'woh','ایک':'ek','دو':'do','تین':'teen','مہینے':'mahine','مہینہ':'mahina','ہفتے':'hafte','دن':'din','سال':'saal','ویب':'web','ڈویلپر':'developer','ڈیٹا':'data','تجزیہ':'tajziya','انگریزی':'English','اردو':'Urdu','مجھ':'mujh','ہونا':'hona','بنا':'bana','بنانا':'banana','کرنا':'karna','کر':'kar','دیں':'dein','دو':'do','بتاؤ':'batao','بتائیں':'batayein'};
       const chars={'ا':'a','آ':'aa','ب':'b','پ':'p','ت':'t','ٹ':'t','ث':'s','ج':'j','چ':'ch','ح':'h','خ':'kh','د':'d','ڈ':'d','ذ':'z','ر':'r','ڑ':'r','ز':'z','ژ':'zh','س':'s','ش':'sh','ص':'s','ض':'z','ط':'t','ظ':'z','ع':'','غ':'gh','ف':'f','ق':'q','ک':'k','گ':'g','ل':'l','م':'m','ن':'n','ں':'n','و':'o','ہ':'h','ھ':'h','ء':'','ی':'i','ے':'e','ؤ':'o','ئ':'i','َ':'a','ِ':'i','ُ':'u','ّ':'','ْ':''};
       return t.split(/\s+/).map(w=>words[w]||[...w].map(c=>chars[c]??c).join('')).join(' ');
     };
-    r.onresult=(e)=>{ let t=''; for(const res of e.results) t+=res[0].transcript;
-      const out=r.lang==='ur-PK'?toRoman(t):t; setInput(out);
-      try{ localStorage.setItem('hunar_voice_lang', /[\u0600-\u06FF]/.test(t)||romanUrdu.test(out)?'ur-PK':'en-US'); }catch(err){}
+    const joinParts=(...parts)=>parts.map(x=>(x||'').trim()).filter(Boolean).join(' ');
+    const showTranscript=(interim)=>{
+      setInput(joinParts(voiceBaseRef.current,voiceCommittedRef.current,voiceInstanceFinalRef.current,interim));
     };
-    r.onend=()=>{ if(recogRef.current===r) recogRef.current=null; setMic(false); };
-    r.onerror=(e)=>{ const was=listeningRef.current; setMic(false); if(!was||e?.error==='aborted') return;
-      if(e?.error==='not-allowed'||e?.error==='service-not-allowed') setError('Microphone permission is blocked in your browser. Tap the lock icon in the address bar, allow Microphone for this site, then try again.');
-      else if(e?.error==='no-speech') setError('I could not hear anything. Tap the mic and speak close to your phone.');
-      else if(e?.error==='audio-capture') setError('No microphone was found on this device.');
-      else if(e?.error==='network') setError('Voice input needs internet for speech recognition. Check your connection and try again.');
-      else if(e?.error==='language-not-supported'&&r.lang!=='en-US'){ r.lang='en-US'; setMic(true); try{ r.start(); }catch(err){ setMic(false); } }
-      else setError('Voice input stopped — please try again.'); };
-    setError(''); setMic(true); try{ r.start(); }catch(e){ setMic(false); }
+    const startRecognition=()=>{
+      if(!voiceWantRef.current) return;
+      const r=new SR(); recogRef.current=r;
+      r.lang=lang; r.interimResults=true; r.continuous=!/Android/i.test(navigator.userAgent);
+      voiceInstanceFinalRef.current=''; voiceSkipRef.current=0; voiceResultCountRef.current=0;
+      r.onresult=(e)=>{ if(voiceDiscardRef.current||session!==voiceSessionRef.current) return; voiceFailRef.current=0; voiceResultCountRef.current=e.results.length;
+        let finalText=''; let interimText='';
+        for(let i=voiceSkipRef.current;i<e.results.length;i++){
+          const res=e.results[i];
+          if(res.isFinal) finalText+=res[0].transcript; else interimText+=res[0].transcript;
+        }
+        const conv=(t)=>lang==='ur-PK'?toRoman(t):t;
+        voiceInstanceFinalRef.current=conv(finalText);
+        showTranscript(conv(interimText));
+        const heard=finalText+interimText;
+        try{ localStorage.setItem('hunar_voice_lang', /[\u0600-\u06FF]/.test(heard)||romanUrdu.test(conv(heard))?'ur-PK':'en-US'); }catch(err){}
+      };
+      r.onend=()=>{
+        // The recogniser stopped by itself (silence / pause). If the user
+        // has not tapped stop, keep listening: commit this run's final
+        // words and restart — thinking time never ends dictation.
+        voiceCommittedRef.current=joinParts(voiceCommittedRef.current,voiceInstanceFinalRef.current);
+        voiceInstanceFinalRef.current='';
+        if(recogRef.current===r) recogRef.current=null;
+        if(!voiceWantRef.current) return;
+        voiceRestartTimerRef.current=setTimeout(startRecognition,250);
+      };
+      r.onerror=(e)=>{
+        if(!voiceWantRef.current||e?.error==='aborted') return; // manual stop: silent
+        if(e?.error==='no-speech') return; // silence: onend restarts, no error shown
+        if(e?.error==='language-not-supported'&&lang!=='en-US'){ lang='en-US'; return; } // onend restarts in English
+        if(e?.error==='network'&&voiceFailRef.current<3){ voiceFailRef.current+=1; return; } // brief drop: onend restarts
+        stopVoice();
+        if(e?.error==='not-allowed'||e?.error==='service-not-allowed') setError('Microphone permission is blocked in your browser. Tap the lock icon in the address bar, allow Microphone for this site, then try again.');
+        else if(e?.error==='audio-capture') setError('No microphone was found on this device.');
+        else if(e?.error==='network') setError('Voice input needs internet for speech recognition. Check your connection and try again.');
+        else setError('Voice input stopped \u2014 please try again.');
+      };
+      try{ r.start(); }
+      catch(err){ // recogniser not ready yet: retry shortly while user still wants to listen
+        if(voiceWantRef.current) voiceRestartTimerRef.current=setTimeout(startRecognition,400);
+      }
+    };
+    setError(''); voiceWantRef.current=true; setMic(true); startRecognition();
   };
-
   // History + New Chat on the heading: both open from the header card,
   // side by side, on desktop and mobile. A guest gets the login prompt.
   const openHistory=()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setHistoryOpen(true); };
@@ -332,7 +400,11 @@ export default function Home(){
           <input ref={picRef} type="file" accept="image/*" className="hidden" onChange={e=>{ onUpload(e.target.files?.[0]); e.target.value=''; }}/>
           <input ref={fileRef} type="file" className="hidden" onChange={e=>{ onUpload(e.target.files?.[0]); e.target.value=''; }}/>
         </div>
-        <input ref={inputRef} value={input} onChange={e=>setInput(e.target.value)} placeholder={replyTo?"Type your reply...":"Tell me your goal..."} className="chat-input flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[15px] outline-none border-none shadow-none focus:ring-0"/>
+        <input ref={inputRef} value={input} onChange={e=>{ const v=e.target.value;
+          // Typing while listening edits the same prompt: the edited text
+          // becomes the base and dictation continues appending after it.
+          if(voiceWantRef.current){ voiceBaseRef.current=v.trim(); voiceCommittedRef.current=''; voiceInstanceFinalRef.current=''; voiceSkipRef.current=voiceResultCountRef.current; }
+          setInput(v); }} placeholder={replyTo?"Type your reply...":"Tell me your goal..."} className="chat-input flex-1 min-w-0 bg-transparent px-1.5 py-2 text-[15px] outline-none border-none shadow-none focus:ring-0"/>
         <div className="relative shrink-0" ref={modelRef}>
           <button type="button" onClick={()=>{ if(!getToken()){ setShowAuthPrompt(true); return; } setModelOpen(!modelOpen); setPlusOpen(false); }} title="Switch model" aria-label="Switch model" className="w-11 h-11 rounded-full bg-[#EDE9FE] dark:bg-[#2E1065] text-[#7C3AED] dark:text-[#8B5CF6] flex items-center justify-center hover:bg-[#DDD6FE] transition shrink-0">{I.sparkles({width:20,height:20})}</button>
           {modelOpen && <div className="absolute bottom-[52px] max-md:-right-[106px] md:right-0 w-[min(300px,calc(100vw-32px))] md:w-[270px] bg-white dark:bg-[#151522] border border-[#DDD6FE] dark:border-[#262640] rounded-2xl shadow-2xl p-1.5 z-50">
