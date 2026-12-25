@@ -54,8 +54,14 @@ def startup():
     seed_admin()
     try:
         from .db import connect
-        from .providers import ensure_local_hunar_model
-        _c = connect(); ensure_local_hunar_model(_c); _c.close()
+        from .providers import ensure_hf_hunar_model, ensure_local_hunar_model
+        _c = connect()
+        ensure_local_hunar_model(_c)
+        # Auto-connect the trained Hunar model on Hugging Face so the
+        # website opens with it already connected (and active when no
+        # other usable provider was chosen by the admin).
+        ensure_hf_hunar_model(_c)
+        _c.close()
     except Exception:
         pass
 

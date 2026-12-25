@@ -77,6 +77,17 @@ PRESET_MAP = {p["key"]: p for p in PRESETS}
 
 DEFAULT_PROVIDER = "groq"
 
+# Our own trained Hunar model hosted free on Hugging Face (ZeroGPU Space).
+# It is auto-registered at startup (ensure_hf_hunar_model) so the website
+# opens with the model already connected; the admin never has to add it
+# by hand in Providers. An HF read token in the HF_TOKEN env var makes
+# calls run on the account's own free GPU quota; without it the Space
+# still answers on the small anonymous quota.
+HF_HUNAR_SLUG = "hunar-hf"
+HF_HUNAR_BASE_URL = "https://abdal35-hunar-model.hf.space"
+HF_HUNAR_MODEL = "hunar"
+HF_HUNAR_LABEL = "Hunar"
+
 
 # ---- settings --------------------------------------------------------------
 
@@ -251,6 +262,9 @@ def resolve_provider(conn, provider_id: str) -> dict:
         if row is None:
             raise ValueError(f"Custom model '{slug}' not found")
         key = decrypt_key(row["api_key_encrypted"] or "")
+        if not key and "hf.space" in (row["base_url"] or "").lower():
+            # HF token may live in the environment instead of the DB.
+            key = (os.environ.get("HF_TOKEN") or "").strip()
         # HF Space providers may run without a token (key is optional).
         if not key and "hf.space" not in (row["base_url"] or "").lower():
             raise ValueError(f"No API key set for {row['display_name']}")
@@ -313,6 +327,65 @@ def ensure_local_hunar_model(conn) -> None:
                 "last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'unknown', '', ?)",
                 (slug, "custom", model_id, label,
                  base_url or default_url, encrypt_key("hunar"), now_iso()))
+        conn.commit()
+    except Exception:
+        pass
+
+
+def _active_provider_usable(conn) -> bool:
+    """True when the currently active provider can really answer: a
+    built-in with a key set, or an enabled custom model with a key
+    (HF Space models may run keyless). The seeded default (Groq with
+    no key) is NOT usable, so auto-connect may take over from it; a
+    provider the admin deliberately activated and configured is."""
+    pid = get_active_provider_id(conn)
+    if pid in PROVIDERS:
+        return provider_configured(conn, pid)
+    slug = pid[len(CUSTOM_PREFIX):]
+    row = get_custom_model(conn, slug)
+    if row is None or not row["is_active"]:
+        return False
+    return bool(decrypt_key(row["api_key_encrypted"] or "")
+                or "hf.space" in (row["base_url"] or "").lower())
+
+
+def ensure_hf_hunar_model(conn) -> None:
+    """Auto-connect our trained Hunar model on Hugging Face.
+
+    At startup: if no provider row points at the HF Space yet, create
+    one (Hunar / https://abdal35-hunar-model.hf.space / model "hunar"),
+    taking the HF token from the HF_TOKEN env var when set. Then make
+    it the active provider ONLY when nothing usable is active already
+    (fresh install / seeded Groq default with no key) — a provider the
+    admin activated themselves is never changed. An existing HF row is
+    never duplicated and its stored key is never overwritten; a missing
+    key is filled from HF_TOKEN when that env var appears later. A row
+    the admin disabled stays disabled."""
+    try:
+        from .db import now_iso
+        token = (os.environ.get("HF_TOKEN") or "").strip()
+        row = conn.execute(
+            "SELECT * FROM custom_models "
+            "WHERE lower(base_url) LIKE ?", ("%abdal35-hunar-model.hf.space%",)
+        ).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT OR IGNORE INTO custom_models (slug, provider, model, "
+                "display_name, base_url, api_key_encrypted, is_active, status, "
+                "last_error, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, 'unknown', '', ?)",
+                (HF_HUNAR_SLUG, "custom", HF_HUNAR_MODEL, HF_HUNAR_LABEL,
+                 HF_HUNAR_BASE_URL, encrypt_key(token), now_iso()))
+            row = get_custom_model(conn, HF_HUNAR_SLUG)
+            if row is None:
+                conn.commit()
+                return
+        elif token and not decrypt_key(row["api_key_encrypted"] or ""):
+            conn.execute(
+                "UPDATE custom_models SET api_key_encrypted = ? WHERE slug = ?",
+                (encrypt_key(token), row["slug"]))
+        if row["is_active"] and not _active_provider_usable(conn):
+            set_setting(conn, "active_provider",
+                        f"{CUSTOM_PREFIX}{row['slug']}")
         conn.commit()
     except Exception:
         pass

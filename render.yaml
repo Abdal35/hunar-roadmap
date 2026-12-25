@@ -46,3 +46,7 @@ services:
         sync: false
       - key: BREVO_SENDER_EMAIL
         sync: false
+      # Hugging Face read token for the auto-connected Hunar model Space.
+      # Optional: without it the model runs on the small anonymous quota.
+      - key: HF_TOKEN
+        sync: false
