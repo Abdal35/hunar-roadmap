@@ -39,3 +39,10 @@ services:
         sync: false
       - key: SMTP_PASSWORD
         sync: false
+      # Brevo HTTPS email API (free, single verified sender, no domain).
+      # Works where outbound SMTP is blocked; paste in Render dashboard
+      # or set in Admin Settings instead.
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false

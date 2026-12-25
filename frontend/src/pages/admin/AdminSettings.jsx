@@ -69,7 +69,7 @@ export default function AdminSettings() {
   };
   const saveInteg = async (e) => {
     e?.preventDefault(); setImsg('');
-    try { const d = await api.adminSaveIntegrations(integ); setInteg({ ...d, smtp_password: '', tavily_api_key: '' }); setImsg('Saved. Email reset, Google sign-in and live search use these settings now.'); showSaved() }
+    try { const d = await api.adminSaveIntegrations(integ); setInteg({ ...d, smtp_password: '', tavily_api_key: '', brevo_api_key: '' }); setImsg('Saved. Email reset, Google sign-in and live search use these settings now.'); showSaved() }
     catch (e2) { setImsg(e2.message || 'Save failed') }
   };
   const changePw = async (e) => {
@@ -83,7 +83,7 @@ export default function AdminSettings() {
     const bad = validateSite(); if (bad) { setAmsg(bad); return }
     try {
       if (site) { const d = await api.adminSaveSiteSettings(site); setSite(d) }
-      if (integ) { const d = await api.adminSaveIntegrations(integ); setInteg({ ...d, smtp_password: '', tavily_api_key: '' }) }
+      if (integ) { const d = await api.adminSaveIntegrations(integ); setInteg({ ...d, smtp_password: '', tavily_api_key: '', brevo_api_key: '' }) }
       setAmsg('All settings saved — the website and admin panel use them now.'); showSaved()
     } catch (e2) { setAmsg(e2.message || 'Save failed') }
   };
@@ -201,7 +201,7 @@ export default function AdminSettings() {
           {[
             ['Registration', site.registration_open ? 'Open' : 'Closed', site.registration_open],
             ['Google sign-in', site.google_signin_enabled ? (integ?.google_client_id ? 'On' : 'On — no Client ID') : 'Off', site.google_signin_enabled && !!integ?.google_client_id],
-            ['Email reset', site.forgot_password_enabled ? (integ?.smtp_password_set ? 'On' : 'On — email not set') : 'Off', site.forgot_password_enabled && !!integ?.smtp_password_set],
+            ['Email reset', site.forgot_password_enabled ? ((integ?.brevo_key_set || integ?.smtp_password_set) ? 'On' : 'On — email not set') : 'Off', site.forgot_password_enabled && !!(integ?.brevo_key_set || integ?.smtp_password_set)],
             ['Live search', site.live_search_enabled ? (integ?.tavily_key_set ? 'On' : 'On — no key') : 'Off', site.live_search_enabled && !!integ?.tavily_key_set],
           ].map(([label, value, ok]) => (
             <Row key={label} title={label}>
@@ -214,8 +214,8 @@ export default function AdminSettings() {
 
     {integ && <div className="grid md:grid-cols-2 gap-4 md:gap-6 mt-4 md:mt-6 items-stretch">
       <Card asForm onSubmit={saveInteg} title="EMAIL + GOOGLE SIGN-IN"
-        desc="Forgot-password codes are sent from this email (Gmail: use an App Password). Blank password keeps the saved one — secrets are never shown."
-        summary={<>Email {integ.smtp_password_set ? 'configured' : 'not set'} · Google {integ.google_client_id ? 'configured' : 'not set'}.</>}
+        desc="Forgot-password codes are sent by Brevo (free, no domain needed — verify one sender email at brevo.com) or SMTP. Blank key/password keeps the saved one — secrets are never shown."
+        summary={<>Email {(integ.brevo_key_set || integ.smtp_password_set) ? 'configured' : 'not set'} · Google {integ.google_client_id ? 'configured' : 'not set'}.</>}
         action={saveBtn}>
         <div className="grid sm:grid-cols-2 gap-3 mt-2">
           <Field label="SMTP host"><input value={integ.smtp_host || ''} onChange={e => setI('smtp_host', e.target.value)} placeholder="smtp.gmail.com" className={adminInput} /></Field>
@@ -224,6 +224,9 @@ export default function AdminSettings() {
           <Field label="From address (optional)"><input value={integ.smtp_from || ''} onChange={e => setI('smtp_from', e.target.value)} placeholder="From address" className={adminInput} /></Field>
           <Field label="Email app password"><PasswordInput autoComplete="new-password" value={integ.smtp_password || ''} onChange={e => setI('smtp_password', e.target.value)}
             placeholder={integ.smtp_password_set ? 'Saved — blank keeps it' : 'Email app password'} className={adminInput} /></Field>
+          <Field label="Brevo API key"><PasswordInput autoComplete="new-password" value={integ.brevo_api_key || ''} onChange={e => setI('brevo_api_key', e.target.value)}
+            placeholder={integ.brevo_key_set ? 'Saved — blank keeps it' : 'Brevo API key (xkeysib-...)'} className={adminInput} /></Field>
+          <Field label="Brevo sender email"><input value={integ.brevo_sender_email || ''} onChange={e => setI('brevo_sender_email', e.target.value)} placeholder="Verified sender email" className={adminInput} /></Field>
           <Field label="Google Client ID"><input value={integ.google_client_id || ''} onChange={e => setI('google_client_id', e.target.value)} placeholder="Google OAuth Client ID" className={adminInput} /></Field>
         </div>
       </Card>

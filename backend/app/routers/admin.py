@@ -880,7 +880,7 @@ def activity(admin: dict = Depends(require_admin)):
         conn.close()
 
 
-# ---- integrations (SMTP email + Google sign-in) + own password ---------
+# ---- integrations (Brevo/SMTP email + Google sign-in) + own password --
 from .. import mailer as _mailer
 from ..auth import verify_password as _verify_password
 
@@ -893,6 +893,8 @@ class IntegrationsIn(BaseModel):
     smtp_from: str | None = Field(default=None, max_length=254)
     google_client_id: str | None = Field(default=None, max_length=255)
     tavily_api_key: str | None = Field(default=None, max_length=4096)
+    brevo_api_key: str | None = Field(default=None, max_length=4096)
+    brevo_sender_email: str | None = Field(default=None, max_length=254)
 
 
 @router.get("/integrations")
@@ -920,6 +922,11 @@ def put_integrations(body: IntegrationsIn, admin: dict = Depends(require_admin))
     if body.smtp_from and body.smtp_from.strip() and not re.match(
             r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$", body.smtp_from.strip()):
         raise HTTPException(status_code=400, detail="SMTP From must be a valid email address")
+    if body.brevo_sender_email and body.brevo_sender_email.strip() and not re.match(
+            r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$", body.brevo_sender_email.strip()):
+        raise HTTPException(status_code=400, detail="Brevo sender must be a valid email address")
+    if body.brevo_api_key and any(c.isspace() for c in body.brevo_api_key.strip()):
+        raise HTTPException(status_code=400, detail="Brevo API key must not contain spaces")
     conn = connect()
     try:
         _mailer.save_integrations(conn, body.model_dump())
